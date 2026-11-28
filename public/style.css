@@ -2041,7 +2041,7 @@ body:has(#revealPanel:not(.hidden)) #inspectPanel { z-index: 95; }
 }
 @keyframes rules-target-flow { to { stroke-dashoffset: -20; } }
 .rules-target-arrow marker path { fill: #83dcff; stroke: none; }
-.rules-valid-target:not(.bf-card):not(.field-pile):not(.bf-token) {
+.rules-valid-target:not(.bf-card):not(.field-pile):not(.bf-token):not(.rules-zone-target-card) {
   position: relative;
 }
 .rules-valid-target {

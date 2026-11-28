@@ -649,6 +649,14 @@ function armRulesBoardTargets(flow) {
     return;
   }
   if ((flow.selectedTargets || []).length >= maxTargets) return;
+  // Limbo/Exile cards offered next to field targets (Exile: "on the field or in a Limbo")
+  // have no spot on the board: each pile lays them out in a row beside it, never overlapping
+  const zoneTargetCounts = new Map();
+  candidates.forEach((target) => {
+    if (target.kind !== "zone_card" || rulesTargetElement(target)) return;
+    const pileKey = `${target.containerId}:${target.zone}`;
+    zoneTargetCounts.set(pileKey, (zoneTargetCounts.get(pileKey) || 0) + 1);
+  });
   candidates.forEach((target) => {
     let element = rulesTargetElement(target);
     let temporaryTarget = false;
@@ -664,8 +672,19 @@ function armRulesBoardTargets(flow) {
         element.className = "rules-zone-target-card";
         element.title = cardName(target.cardId);
         element.innerHTML = `<img src="${esc(cardImage(target.cardId))}" alt="${esc(cardName(target.cardId))}">`;
-        element.style.left = `${Math.max(12, Math.min(window.innerWidth - 84, pileRect.left + offset * 24))}px`;
-        element.style.top = `${Math.max(58, pileRect.top - 116 - offset * 5)}px`;
+        const width = window.innerHeight < 520 ? 56 : 72;
+        const height = Math.round(width * 7 / 5);
+        const step = width + 6;
+        const perRow = Math.max(1, Math.floor((window.innerWidth - 24 + 6) / step));
+        const rowCount = Math.min(zoneTargetCounts.get(pileKey) || 1, perRow);
+        const rowWidth = rowCount * step - 6;
+        const rightSide = pileRect.left + pileRect.width / 2 > window.innerWidth / 2;
+        const start = Math.max(12, Math.min(window.innerWidth - rowWidth - 12, rightSide ? pileRect.right - rowWidth : pileRect.left));
+        const column = offset % perRow;
+        const row = Math.floor(offset / perRow);
+        element.style.width = `${width}px`;
+        element.style.left = `${start + (rightSide ? rowCount - 1 - column : column) * step}px`;
+        element.style.top = `${Math.min(window.innerHeight - height - 4, Math.max(58, pileRect.top - height - 12) + row * (height + 6))}px`;
         document.body.appendChild(element);
         temporaryTarget = true;
       }
