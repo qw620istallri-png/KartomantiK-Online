@@ -2423,6 +2423,39 @@ class AssistedRulesTests(unittest.TestCase):
         })
         self.assertEqual(missing_result["status"], "target_missing")
 
+    def test_catalog_exile_targets_the_opponent_limbo_from_either_seat(self):
+        # Player report (Beta 153.51): Exile must reach the opponent's Limbo, not only
+        # its caster's own, even while field targets are offered too.
+        abilities = json.loads((Path(__file__).resolve().parents[1] / "public" / "card-abilities.json").read_text(encoding="utf-8"))
+        exile = abilities["1q6crbc7nwugrgs_en"]
+        for caster, opponent in (("p1", "p2"), ("p2", "p1")):
+            with self.subTest(caster=caster):
+                session, p1, p2 = self.make_session()
+                players = {"p1": p1, "p2": p2}
+                session.card_rules["will-ephemeral"].update({"cost": 0, "powerCost": "", "playedAbilities": exile})
+                session.rules_engine["priorityPlayerId"] = caster
+                session.battlefield = [{"id": "field", "cardId": "m-1", "ownerId": opponent, "faceUp": True,
+                                        "fieldZone": "interzone", "counters": {}, "rotation": 0, "x": 0, "y": 0}]
+                players[caster]["zones"]["hand"] = ["will-ephemeral"]
+                players[caster]["zoneOwners"]["hand"] = {"will-ephemeral": caster}
+                players[caster]["zones"]["graveyard"] = ["m-2"]
+                players[caster]["zoneOwners"]["graveyard"] = {"m-2": caster}
+                players[opponent]["zones"]["graveyard"] = ["m-3", "m-4"]
+                players[opponent]["zoneOwners"]["graveyard"] = {"m-3": opponent, "m-4": opponent}
+                error, action = session.declare_rules_action(
+                    caster, "Exile", kind="play_card",
+                    source={"cardId": "will-ephemeral", "zone": "hand"},
+                    targets=[{"kind": "zone_card", "containerId": opponent, "zone": "graveyard", "cardId": "m-4"}],
+                    ability_id="exile-manifestation",
+                )
+                self.assertIsNone(error)
+                session.pass_rules_priority(opponent)
+                resolve_error, _resolution = session.pass_rules_priority(caster)
+                self.assertIsNone(resolve_error)
+                self.assertEqual(players[opponent]["zones"]["graveyard"], ["m-3"])
+                self.assertEqual(players[opponent]["zones"]["exile"], ["m-4"])
+                self.assertEqual(players[caster]["zones"]["graveyard"], ["will-ephemeral", "m-2"])
+
     def test_encoded_exile_can_target_a_manifestation_in_public_limbo(self):
         session, p1, p2 = self.make_session()
         session.card_rules["will-ephemeral"].update({"cost": 0, "powerCost": ""})

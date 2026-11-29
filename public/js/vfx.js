@@ -1914,5 +1914,6 @@ let rulesBoardTargetCleanup = [];
 
 // the field cards a target choice is armed on: a board rebuild (resize, full screen) replaces them
 let rulesBoardArmedElements = [];
+let rulesBoardZoneCandidates = [];
 
 let rulesBoardPointerMove = null;

@@ -33,16 +33,33 @@ function rulesTargetElement(target) {
       (element) => element.dataset.handCard === target.cardId,
     ) || null;
   }
+  // only a card actually on screen: the pile browser keeps the last pile it showed
+  // (often the opponent's Limbo) hidden in the page, and a hidden copy armed as the
+  // target left that Limbo without any clickable card (Exile, Beta 153.51)
   return $$('[data-zone-card]').find((element) => {
     const value = element.dataset.zoneCard || "";
-    return value === `${target.containerId}:${target.zone}:${target.cardId}`;
+    return value === `${target.containerId}:${target.zone}:${target.cardId}`
+      && element.getClientRects().length > 0;
   }) || null;
+}
+
+// A click on a pile while a target is being chosen: its legal cards open in the
+// target picker instead of the pile browser, where they could not be chosen.
+function rulesBoardPickFromPile(containerId, zone) {
+  const flow = pendingRulesBoardFlow;
+  if (!flow || flow.stage !== "target") return false;
+  const pileKey = `${containerId}:${zone}`;
+  if (!rulesBoardZoneCandidates.some((target) => target.kind === "zone_card" && `${target.containerId}:${target.zone}` === pileKey)) return false;
+  flow.zonePickPile = pileKey;
+  renderRulesBoardFlow();
+  return true;
 }
 
 function clearRulesBoardTargets() {
   rulesBoardTargetCleanup.forEach((cleanup) => cleanup());
   rulesBoardTargetCleanup = [];
   rulesBoardArmedElements = [];
+  rulesBoardZoneCandidates = [];
   if (rulesBoardPointerMove) document.removeEventListener("pointermove", rulesBoardPointerMove);
   rulesBoardPointerMove = null;
   const path = $("#rulesTargetArrow .rules-target-arrow-line");
@@ -594,11 +611,17 @@ function armRulesBoardTargets(flow) {
     rulesBoardTargetCleanup.push(() => popup.remove());
     return;
   }
-  // Choosing among public-zone cards (Limbo, Exile...) that have no spot on the board: the cards-only screen
-  const zoneChoices = [...(flow.selectedTargets || []), ...candidates];
+  rulesBoardZoneCandidates = candidates;
+  // Choosing among public-zone cards (Limbo, Exile...) that have no spot on the board: the cards-only screen;
+  // a click on a pile during the choice (rulesBoardPickFromPile) shows that pile's cards there too
+  const inPickedPile = (target) => target.kind === "zone_card" && `${target.containerId}:${target.zone}` === flow.zonePickPile;
+  if (flow.zonePickPile && ![...(flow.selectedTargets || []), ...candidates].some(inPickedPile)) flow.zonePickPile = null;
+  const pilePick = Boolean(flow.zonePickPile);
+  const pickCandidates = pilePick ? candidates.filter(inPickedPile) : candidates;
+  const zoneChoices = [...(flow.selectedTargets || []), ...pickCandidates];
   if (
     zoneChoices.length
-    && zoneChoices.every((target) => target.kind === "zone_card" && target.zone !== "hand")
+    && (pilePick || zoneChoices.every((target) => target.kind === "zone_card" && target.zone !== "hand"))
   ) {
     const popup = document.createElement("div");
     popup.className = "log-panel rules-choice-panel rules-zone-target-panel cards-screen zone-pick-screen effect-screen";
@@ -609,7 +632,7 @@ function armRulesBoardTargets(flow) {
       ${sourceImage ? `<span class="rules-choice-source" title="${esc(cardName(sourceCard.id))}"><img src="${esc(sourceImage)}" alt="${esc(cardName(sourceCard.id))}"></span>` : ""}
       ${sourceEffect ? `<p class="rules-choice-effect">${esc(sourceEffect)}</p>` : ""}
       <div class="rules-choice-options has-card-picker">
-        ${[...(flow.selectedTargets || []), ...candidates].map((target) => {
+        ${zoneChoices.map((target) => {
           const picked = selectedKeys.has(target.key);
           return `<button type="button" class="rules-choice-card${picked ? " is-selected" : ""}" ${picked ? "data-zone-unpick" : "data-zone-pick"}="${esc(target.key)}" title="${esc(cardName(target.cardId))}">
           <img src="${esc(cardImage(target.cardId))}" alt="${esc(cardName(target.cardId))}">
@@ -618,7 +641,7 @@ function armRulesBoardTargets(flow) {
         }).join("")}
       </div>
       ${document.querySelector("#gameScreen.ui-beta") ? `<div class="ep-zone-copy"><span class="ep-zone-tag">${esc(t("epTagEffect"))}</span><strong>${esc(sourceCard ? cardName(sourceCard.id) : "")}</strong><span class="ep-zone-hint">${esc(t("epZonePickHint"))}</span></div>` : ""}
-      <div class="rules-zone-pick-actions"><button type="button" class="primary" data-zone-pick-confirm ${(flow.selectedTargets || []).length >= minTargets ? "" : "disabled"}>${esc(t("confirm"))} (${(flow.selectedTargets || []).length}/${maxTargets})</button></div>
+      <div class="rules-zone-pick-actions">${pilePick ? `<button type="button" data-zone-pick-back>${esc(t("rulesZonePickBack"))}</button>` : ""}<button type="button" class="primary" data-zone-pick-confirm ${(flow.selectedTargets || []).length >= minTargets ? "" : "disabled"}>${esc(t("confirm"))} (${(flow.selectedTargets || []).length}/${maxTargets})</button></div>
     </div>`;
     // the beta table: the same effect bar above the hand, the cards in a scene above it
     if (document.querySelector("#gameScreen.ui-beta") && typeof effectPromptAnchor === "function") {
@@ -631,7 +654,7 @@ function armRulesBoardTargets(flow) {
     document.body.appendChild(popup);
     popup.querySelectorAll("[data-zone-pick]").forEach((button) => {
       button.onclick = () => {
-        const target = candidates.find((target) => target.key === button.dataset.zonePick);
+        const target = pickCandidates.find((target) => target.key === button.dataset.zonePick);
         if (!multiPick) flow.selectedTargets = [target];
         else if ((flow.selectedTargets || []).length < maxTargets) flow.selectedTargets = [...(flow.selectedTargets || []), target];
         renderRulesBoardFlow();
@@ -643,6 +666,8 @@ function armRulesBoardTargets(flow) {
         renderRulesBoardFlow();
       };
     });
+    const zoneBack = popup.querySelector("[data-zone-pick-back]");
+    if (zoneBack) zoneBack.onclick = () => { flow.zonePickPile = null; renderRulesBoardFlow(); };
     const zoneConfirm = popup.querySelector("[data-zone-pick-confirm]");
     if (zoneConfirm) zoneConfirm.onclick = () => { zoneConfirm.disabled = true; confirmRulesBoardTargets(); };
     rulesBoardTargetCleanup.push(() => popup.remove());

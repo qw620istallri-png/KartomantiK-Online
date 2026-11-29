@@ -369,6 +369,8 @@ function renderPiles() {
   $$("[data-pile-trigger]").forEach((el) => {
     el.onclick = () => {
       const [ownerId, zone] = splitOwnerSuffixKey(el.dataset.pileTrigger);
+      // choosing a target (Exile): the pile's legal cards open in the target picker
+      if (rulesBoardPickFromPile(ownerId, zone)) return;
       // beta table: a click on a public pile opens its search at once (decks keep their menu)
       if (window.uiBeta?.active() && zone !== "deck" && latestState?.players?.[ownerId]?.zones?.[zone]?.cards) {
         searchPile(ownerId, zone);

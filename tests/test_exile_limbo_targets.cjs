@@ -20,7 +20,7 @@ const root = path.resolve(__dirname, '..'); const publicRoot = path.join(root, '
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.waitForFunction(() => cardsById.size === 450);
+  await page.waitForFunction(() => cardsById.size === 450 && playedAbilitiesByCard.has('1q6crbc7nwugrgs_en'));
   const r = await page.evaluate(() => {
     myPlayerId = 'p1'; isObserver = false; connectionRole = 'player';
     for (const card of cardsById.values()) card.image = 'card-back.webp';
