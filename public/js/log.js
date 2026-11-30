@@ -162,7 +162,11 @@ function formatLogEntry(e, options = {}) {
     case "rules_priority_passed": return f("logRulesPriorityPassed");
     case "rules_priority_cancelled": return f("logRulesPriorityCancelled");
     case "rules_action_resolved": {
-      const resolved = d.automatic ? "" : f("logRulesActionResolved", { action: d.label, remaining: d.stackDepth });
+      // 30/11 report: "Strengthen resolved by the opposing player". The last
+      // player to pass resolves the top of the Stack; name the controller too.
+      const resolved = d.automatic ? "" : d.controllerId && d.controllerId !== e.actorId
+        ? f("logRulesOtherActionResolved", { action: d.label, remaining: d.stackDepth, controller: ownerName(d.controllerId) })
+        : f("logRulesActionResolved", { action: d.label, remaining: d.stackDepth });
       const source = d.source?.cardId
         ? `${translateFor("rulesSourceShort", language)}: ${card(d.source.cardId)}`
         : "";
