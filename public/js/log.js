@@ -189,6 +189,14 @@ function formatLogEntry(e, options = {}) {
       }
       let applied = "";
       if (d.effectResult?.kind === "declare_card_name") applied = declaredNameResult(d.effectResult);
+      if (d.effectResult?.kind === "invalid_targets") {
+        // 30/11 report: a Will that fizzles said nothing about why
+        const error = String(d.effectResult.error || "");
+        const reason = /Protected/i.test(error) ? "logRulesFizzleProtected"
+          : /Immune/i.test(error) ? "logRulesFizzleImmune"
+          : /no longer|left/i.test(error) ? "logRulesFizzleGone" : "logRulesFizzleInvalid";
+        applied = f(reason);
+      }
       if (d.effectResult?.kind === "score") {
         const delta = Number(d.effectResult.delta || 0);
         applied = f(delta < 0 ? "logRulesScoreLost" : "logRulesScoreApplied", {

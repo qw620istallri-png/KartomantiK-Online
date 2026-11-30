@@ -37,11 +37,15 @@ const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css
         byOpponentPass: formatLogEntry(entry("p2", "Bruno", "p1")),
         byOwnPass: formatLogEntry(entry("p1", "Alice", "p1")),
         other: formatLogEntry({ type: "rules_player_ready", actorId: "p2", actorName: "Bruno", details: {} }),
+        fizzled: formatLogEntry({ ...entry("p2", "Bruno", "p1"), details: { ...entry("p2", "Bruno", "p1").details,
+          effectResult: { kind: "invalid_targets", status: "no_effect", error: "The selected card is Protected from this controller." } } }),
       };
     });
     assert.ok(lines.byOpponentPass.includes("After Bruno passed, Alice’s “Strengthen” resolved"), lines.byOpponentPass);
     assert.ok(lines.byOwnPass.includes("After Alice passed, “Strengthen” resolved"), lines.byOwnPass);
     assert.ok(lines.other.includes("Bruno"), lines.other);
+    // 30/11 log: Wall off on its own Manifestation also stopped its own Strengthen
+    assert.ok(lines.fizzled.includes("No effect: its target is Protected."), lines.fizzled);
     assert.deepEqual(errors, []);
     console.log("Resolution log names the controller: OK");
   } finally {
