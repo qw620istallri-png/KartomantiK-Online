@@ -1579,8 +1579,29 @@
       if (event.target.id === "battlefieldWrap" || event.target.id === "battlefield") event.stopImmediatePropagation();
     }, true);
 
+    const typingOnBoard = () => {
+      const el = document.activeElement;
+      return !!el && !!el.matches?.("input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea")
+        && !!el.closest("#gameScreen");
+    };
+    document.addEventListener("focusout", () => {
+      if (!local.resizeAfterTyping) return;
+      setTimeout(() => {
+        if (typingOnBoard() || !local.resizeAfterTyping) return;
+        local.resizeAfterTyping = false;
+        window.dispatchEvent(new Event("resize"));
+      }, 250);
+    });
+
     window.addEventListener("resize", () => {
       if (!active() || !latestState) return;
+      // a phone opens its keyboard by resizing the window: rebuilding the
+      // board then would destroy the field being typed in (Scry/Show count)
+      // and close the keyboard again. Rebuild once typing is over instead.
+      if (typingOnBoard()) {
+        local.resizeAfterTyping = true;
+        return;
+      }
       cancelAnimationFrame(local.resizeFrame);
       local.resizeFrame = requestAnimationFrame(() => {
         lockHandSize(true);

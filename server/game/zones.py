@@ -425,11 +425,21 @@ class ZonesMixin:
         if (
             zone == "deck"
             and position == "bottom"
+            and getattr(self, "rules_engine", {}).get("enabled")
             and self.card_rules.get(card_id, {}).get(
                 "shuffleWhenPutDeckBottom"
             )
         ):
+            # "If X is put on the bottom of the deck, shuffle it" (The Stomper,
+            # Gomeran, Agrupol, Carcass Devourer...). Only with the assisted
+            # rules: a manual table shuffles by hand. Logged, so the players
+            # know why a card sent under the deck can come back soon.
             random.shuffle(player["zones"]["deck"])
+            public = from_zone in {"battlefield", "graveyard", "exile", "receptacle"}
+            self.add_log(container_id, "rules_deck_bottom_shuffle", {
+                "ownerId": container_id,
+                **({"cardId": card_id} if public else {}),
+            })
         if hasattr(self, "rules_engine"):
             self.rules_engine.setdefault("zoneEntryTurns", {})[
                 f"{container_id}:{zone}:{card_id}"

@@ -740,11 +740,23 @@ class CardsEffectsMixin:
 
     def _rules_result_shuffle_hands_then_draw(self, action, result, player_id, player):
         draw_count = int(result.get("value") or 0)
+        controller_id = action.get("controllerId")
         moved = {}
         drawn = {}
+        # Psychowall: an opponent who is Immune to opposing effects is not
+        # affected at all (no shuffle, no draw); a protected Hand only keeps
+        # its cards.
+        affected = [
+            current_id for current_id in self.players
+            if current_id == controller_id
+            or not self.rules_active_passive_sources("mutual_opponent_immunity")
+        ]
         for current_id, current in self.players.items():
             moved[current_id] = []
-            hand = [] if self.rules_hand_is_immune(current_id, action.get("controllerId")) else list(current["zones"]["hand"])
+            drawn[current_id] = 0
+            if current_id not in affected:
+                continue
+            hand = [] if self.rules_hand_is_immune(current_id, controller_id) else list(current["zones"]["hand"])
             for card_id in hand:
                 error, _owner_id, replacement = self.move_zone_card_by_effect(
                     current_id, "hand", current_id, "deck",
@@ -753,11 +765,10 @@ class CardsEffectsMixin:
                 if not error and not replacement:
                     moved[current_id].append(card_id)
             random.shuffle(current["zones"]["deck"])
-            drawn[current_id] = 0
         requests = self.continue_rules_draw_requests([
             {"playerId": current_id, "count": draw_count,
-             "sourceControllerId": action.get("controllerId")}
-            for current_id in self.players
+             "sourceControllerId": controller_id}
+            for current_id in affected
         ])
         for draw in requests:
             if draw["kind"] == "draw":

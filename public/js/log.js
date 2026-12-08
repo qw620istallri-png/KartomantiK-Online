@@ -443,6 +443,9 @@ function formatLogEntry(e, options = {}) {
       return `${advanced}${expired}${rematch}`;
     }
     case "shuffle": return f("logShuffle", { zone: z(d.zone), cross });
+    case "rules_deck_bottom_shuffle": return d.cardId
+      ? f("logRulesDeckBottomShuffle", { card: card(d.cardId) }, ["card"])
+      : f("logRulesDeckBottomShuffleHidden");
     case "reorder": return f("logReorder", { zone: z(d.zone), cross });
     case "reveal": return f("logReveal", { count: d.count, zone: z(d.zone), cross, request: viaRequest(d.requestedBy) });
     case "scry": return f("logScry", { count: d.count });

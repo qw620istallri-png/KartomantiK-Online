@@ -80,6 +80,42 @@ function updateHeaderCounts() {
   el.textContent = `${playerCount} ${t("players")} · ${observerCount} ${t("observers")}`;
 }
 
+// Show N / Scry N: the chosen number survives re-renders (a phone keyboard
+// resizes the window, which rebuilds the board), and − / + buttons let a
+// player pick it without typing at all.
+const ZONE_COUNT_MIN = 1;
+const ZONE_COUNT_MAX = 10;
+const zoneCountValues = new Map();
+
+function clampZoneCount(value) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return ZONE_COUNT_MIN;
+  return Math.min(ZONE_COUNT_MAX, Math.max(ZONE_COUNT_MIN, n));
+}
+
+function zoneCountValue(kind, key) {
+  return clampZoneCount(zoneCountValues.get(`${kind}:${key}`) ?? ZONE_COUNT_MIN);
+}
+
+function setZoneCountValue(kind, key, value) {
+  const n = clampZoneCount(value);
+  zoneCountValues.set(`${kind}:${key}`, n);
+  return n;
+}
+
+function zoneCountGroupHtml(kind, ownerId, zone, label) {
+  const key = `${esc(ownerId)}:${zone}`;
+  const value = zoneCountValue(kind, `${ownerId}:${zone}`);
+  const inputAttr = kind === "scry" ? "data-scry-n-input" : "data-reveal-n-input";
+  const actionAttr = kind === "scry" ? "data-scry" : "data-reveal-n";
+  return `<span class="reveal-n-group">
+      <button type="button" class="reveal-n-step" data-count-step="-1" data-count-kind="${kind}" data-count-key="${key}" aria-label="${esc(t("decrease"))}"${value <= ZONE_COUNT_MIN ? " disabled" : ""}>−</button>
+      <input type="number" inputmode="numeric" pattern="[0-9]*" min="${ZONE_COUNT_MIN}" max="${ZONE_COUNT_MAX}" value="${value}" ${inputAttr}="${key}" data-count-kind="${kind}" aria-label="${esc(label)}">
+      <button type="button" class="reveal-n-step" data-count-step="1" data-count-kind="${kind}" data-count-key="${key}" aria-label="${esc(t("increase"))}"${value >= ZONE_COUNT_MAX ? " disabled" : ""}>+</button>
+      <button type="button" class="reveal-n-go" ${actionAttr}="${key}">${esc(label)}</button>
+    </span>`;
+}
+
 function zoneActionsHtml(ownerId, zone, canAct) {
   const buttons = [];
   if (!canAct) return "";
@@ -100,16 +136,8 @@ function zoneActionsHtml(ownerId, zone, canAct) {
     buttons.push(`<button data-discard-random="${esc(ownerId)}:${zone}" title="${esc(t("discardRandomHint"))}">${esc(t("discardRandom"))}</button>`);
   }
   if (zone === "deck") {
-    buttons.push(`<span class="reveal-n-group">
-      <input type="number" min="1" max="10" value="1" data-reveal-n-input="${esc(ownerId)}:${zone}">
-      <button data-reveal-n="${esc(ownerId)}:${zone}">${esc(t("show"))}</button>
-    </span>`);
-    if (mine) {
-      buttons.push(`<span class="reveal-n-group">
-        <input type="number" min="1" max="10" value="1" data-scry-n-input="${esc(ownerId)}:${zone}">
-        <button data-scry="${esc(ownerId)}:${zone}">${esc(t("scry"))}</button>
-      </span>`);
-    }
+    buttons.push(zoneCountGroupHtml("reveal-n", ownerId, zone, t("show")));
+    if (mine) buttons.push(zoneCountGroupHtml("scry", ownerId, zone, t("scry")));
   }
   // Search opens the same full visual browser for every pile: your own deck
   // (private, so gated to its owner) or any shared pile (already actionable

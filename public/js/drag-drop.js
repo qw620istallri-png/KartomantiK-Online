@@ -121,26 +121,42 @@ function wireZoneButtons() {
     btn.onclick = (e) => {
       e.stopPropagation();
       const input = document.querySelector(`[data-reveal-n-input="${ownerId}:${zone}"]`);
-      const n = Number(input?.value || 1);
-      if (!n || n < 1) return;
-      send({ type: "reveal", ownerId, zone, count: Math.min(10, Math.round(n)) });
+      const n = setZoneCountValue("reveal-n", `${ownerId}:${zone}`, input?.value || 1);
+      send({ type: "reveal", ownerId, zone, count: n });
     };
-  });
-  $$("[data-reveal-n-input]").forEach((input) => {
-    input.onclick = (e) => e.stopPropagation();
-    input.onpointerdown = (e) => e.stopPropagation();
   });
   $$("[data-scry]").forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
       const input = document.querySelector(`[data-scry-n-input="${btn.dataset.scry}"]`);
-      const n = Number(input?.value || 1);
-      send({ type: "scry", count: Math.min(10, Math.max(1, n || 1)) });
+      const n = setZoneCountValue("scry", btn.dataset.scry, input?.value || 1);
+      send({ type: "scry", count: n });
     };
   });
-  $$("[data-scry-n-input]").forEach((input) => {
+  $$("[data-reveal-n-input], [data-scry-n-input]").forEach((input) => {
+    const key = input.dataset.scryNInput || input.dataset.revealNInput;
+    const kind = input.dataset.countKind;
     input.onclick = (e) => e.stopPropagation();
     input.onpointerdown = (e) => e.stopPropagation();
+    // remember what was typed so a re-render (phone keyboard resize) keeps it
+    input.oninput = () => {
+      if (input.value !== "") setZoneCountValue(kind, key, input.value);
+    };
+    input.onchange = () => { input.value = setZoneCountValue(kind, key, input.value || 1); };
+  });
+  $$("[data-count-step]").forEach((btn) => {
+    btn.onpointerdown = (e) => e.stopPropagation();
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const { countKind: kind, countKey: key } = btn.dataset;
+      const attr = kind === "scry" ? "data-scry-n-input" : "data-reveal-n-input";
+      const input = btn.parentElement?.querySelector(`[${attr}]`);
+      const n = setZoneCountValue(kind, key, Number(input?.value || zoneCountValue(kind, key)) + Number(btn.dataset.countStep));
+      if (input) input.value = n;
+      btn.parentElement?.querySelectorAll("[data-count-step]").forEach((step) => {
+        step.disabled = Number(step.dataset.countStep) < 0 ? n <= ZONE_COUNT_MIN : n >= ZONE_COUNT_MAX;
+      });
+    };
   });
   $$("[data-open-pile-browser]").forEach((btn) => {
     btn.onclick = (e) => {

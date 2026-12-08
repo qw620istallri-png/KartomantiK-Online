@@ -78,6 +78,18 @@ function collectRulesVfxCleanupMoves(details, fallback) {
   return moves;
 }
 
+// Mollino: pace of "the First Manifestation goes under its deck, then Chain".
+// lead: the resolved effect is read first; read: the card is named where it
+// stands before it flies; step: next card; tail: it lands and settles before
+// the Chain window opens (rulesAnimationsBusyFor waits for the whole beat).
+const RULES_VFX_PRE_MOVED = { lead: 900, read: 800, step: 1100, tail: 1300 };
+
+function rulesVfxPreMovedLength(count) {
+  if (!count) return 0;
+  const { lead, read, step, tail } = RULES_VFX_PRE_MOVED;
+  return lead + (count - 1) * step + read + tail;
+}
+
 function captureRulesVfxEvent(entry) {
   const event = captureRulesVfxEventInner(entry);
   if (entry.type === "rules_confrontation_cleanup") {
@@ -1696,13 +1708,19 @@ function playRulesVfxEventInner(event) {
       const preMoved = event.preMoved || [];
       preMoved.forEach((move, index) => {
         // shown one after the other, after the effect is read, so the
-        // Chain that follows is not mistaken for the same movement
+        // Chain that follows is not mistaken for the same movement. Each card
+        // is first named where it stands, then flies under its deck: a human
+        // player has time to see which card leaves and where it goes.
+        const start = RULES_VFX_PRE_MOVED.lead + index * RULES_VFX_PRE_MOVED.step;
+        setRulesVfxTimeout(() => {
+          playRulesVfxImpact(move.origin, t("rulesVfxDeckBottom"), "moved");
+        }, vfxMs(start));
         setRulesVfxTimeout(() => {
           if (!rulesVfxReducedMotion()) {
             playRulesVfxFlight("effect-card", move.origin, move.target, { cardId: move.cardId, index, big: true });
           }
           playRulesVfxImpact(move.target, t("rulesVfxDeckBottom"), "moved", { delay: 380 });
-        }, vfxMs(900 + index * 700));
+        }, vfxMs(start + RULES_VFX_PRE_MOVED.read));
       });
       (event.massExiled || []).forEach((card, index) => playRulesVfxExileDissolve(card.origin, card.image, 500 + index * 90));
       (event.stateDestroyed || []).forEach((move, index) => {
@@ -1819,7 +1837,7 @@ function playRulesVfxEventInner(event) {
         playRulesVfxImpact(movedCard.origin, t("rulesVfxCopyGone"), "target-gone");
       }
       // the Chain window waits for this beat (rulesAnimationsBusyFor)
-      if (preMoved.length) return 900 + preMoved.length * 700 + 1100;
+      if (preMoved.length) return rulesVfxPreMovedLength(preMoved.length);
       return;
     }
     if (entry.type === "rules_choice_resolved") {
