@@ -100,13 +100,18 @@ const workshop=(()=>{
     await kit.fontsReady
     if(inspectCurrentId!==card.id)return
     const text=kit.effectTokens(cardField(card,'effect'),card.type==='manifestation')
-    const pieces=text.split(/(\{[PC]:[GBPYRHT]\})/g).map(token=>{
-      if(!/^\{[PC]:[GBPYRHT]\}$/.test(token))return token
-      const img=new Image()
-      img.alt=token;img.src=kit.symbol(token[1],token[3]);img.className='wk-symbol'
-      return img
-    })
-    box.replaceChildren(...pieces)
+    const fragment=document.createDocumentFragment()
+    for(const run of CardMarkdown.parts(text)){
+      let parent=fragment
+      for(const tag of run.tags)parent=parent.appendChild(document.createElement(tag))
+      for(const token of run.text.split(/(\{[PC]:[GBPYRHT]\})/g)){
+        if(!/^\{[PC]:[GBPYRHT]\}$/.test(token)){parent.append(token);continue}
+        const img=new Image()
+        img.alt=token;img.src=kit.symbol(token[1],token[3]);img.className='wk-symbol'
+        parent.append(img)
+      }
+    }
+    box.replaceChildren(fragment)
   }
   function init(){
     $('#workshopGuide').onclick=()=>{

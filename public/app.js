@@ -2,7 +2,7 @@
 // (see index.html); this file keeps every statement that runs at load, in order.
 
 // Keep this value in sync with index.html and style.css when a local asset changes.
-const STATIC_ASSET_VERSION = "20261218-art-beta-153-61";
+const STATIC_ASSET_VERSION = "20261218-markdown-beta-153-62";
 
 {
   const versionEl = document.getElementById("appVersion");
