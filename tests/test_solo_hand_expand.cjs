@@ -41,7 +41,11 @@ const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css
       }, n);
       await page.evaluate(() => { for (const entry of cardsById.values()) entry.image = "card-back.webp"; renderAll(); });
       await page.click("[data-ub-solo-toggle-hand]");
-      await page.waitForTimeout(400);
+      await page.locator("#opponentHandFan.solo-hand-expanded").evaluate(async fan => {
+        await Promise.all(fan.getAnimations({ subtree: true })
+          .filter(animation => animation.transitionProperty === "transform")
+          .map(animation => animation.finished));
+      });
       const info = await page.evaluate(() => {
         const cards = [...document.querySelectorAll("#opponentHandFan .opponent-hand-card")].map(n => n.getBoundingClientRect()).sort((a, b) => a.left - b.left);
         const overlaps = cards.slice(1).map((r, i) => Math.max(0, cards[i].right - r.left) / r.width);

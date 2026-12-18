@@ -413,21 +413,29 @@
   };
   const overflows = (node) => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1;
 
-  function fitLabel(node) {
-    const spec = FIT_LABELS[node.dataset.fit]?.();
-    if (!spec) return;
-    node.classList.remove("ub-fit-icon");
-    node.removeAttribute("title");
-    node.textContent = spec.full;
-    if (!overflows(node)) return;
-    node.title = spec.full;
-    if (spec.short !== spec.full) {
-      node.textContent = spec.short;
-      if (!overflows(node)) return;
-    }
-    node.innerHTML = spec.icon;
-    node.classList.add("ub-fit-icon");
-    node.setAttribute("aria-label", spec.full);
+  // Group writes and measurements by pass. Reading each label immediately
+  // after changing it would force a separate layout for every label.
+  function fitTableLabels() {
+    const labels = [];
+    document.querySelectorAll("#gameScreen [data-fit]").forEach(node => {
+      const spec = FIT_LABELS[node.dataset.fit]?.();
+      if (!spec) return;
+      labels.push({ node, spec });
+      node.classList.remove("ub-fit-icon");
+      node.removeAttribute("title");
+      if (node.textContent !== spec.full || node.firstElementChild) node.textContent = spec.full;
+    });
+    const crowded = labels.filter(({ node }) => overflows(node));
+    crowded.forEach(({ node, spec }) => {
+      node.title = spec.full;
+      if (spec.short !== spec.full) node.textContent = spec.short;
+    });
+    const icons = crowded.filter(({ node, spec }) => spec.short === spec.full || overflows(node));
+    icons.forEach(({ node, spec }) => {
+      node.innerHTML = spec.icon;
+      node.classList.add("ub-fit-icon");
+      node.setAttribute("aria-label", spec.full);
+    });
   }
 
   // shrink a name until it fits (or reaches `min` px), the text stays whole
@@ -502,7 +510,7 @@
     document.querySelectorAll("#gameScreen .ub-piles .field-pile[data-zone] .pile-label").forEach((node) => {
       node.dataset.fit = `pile-${node.closest("[data-zone]").dataset.zone}`;
     });
-    document.querySelectorAll("#gameScreen [data-fit]").forEach(fitLabel);
+    fitTableLabels();
     fitWho();
     fitOppBar();
     fitChatPlaceholder();
@@ -567,6 +575,7 @@
     const items = new Map((latestState?.battlefield || []).map((item) => [item.id, item]));
     const nodes = new Map();
     document.querySelectorAll("#battlefield .bf-card[data-item-id]").forEach((node) => {
+      if (items.has(node.dataset.itemId)) return;
       const rect = node.getBoundingClientRect();
       if (rect.width) nodes.set(node.dataset.itemId, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     });
@@ -1728,16 +1737,12 @@
     });
   }
 
-  function movePiles() {
+  function movePiles(piles) {
     const players = sidePlayers();
     const mine = document.getElementById("ubMyPiles");
     const theirs = document.getElementById("ubOppPiles");
     if (!mine || !theirs) return;
-    mine.replaceChildren();
-    theirs.replaceChildren();
-    const order = ["deck", "graveyard", "exile", "receptacle"];
-    const piles = [...document.querySelectorAll("#battlefield .field-pile")];
-    piles.sort((a, b) => order.indexOf(a.dataset.zone) - order.indexOf(b.dataset.zone));
+    const columns = new Map([[mine, []], [theirs, []]]);
     piles.forEach((pile) => {
       const [ownerId] = splitOwnerSuffixKey(pile.dataset.fieldPile);
       const target = ownerId === players.me?.id ? mine : theirs;
@@ -1746,8 +1751,9 @@
       const zoneData = player?.zones?.[pile.dataset.zone] || {};
       const count = zoneData.count !== undefined ? zoneData.count : (zoneData.cards || []).length;
       pile.classList.toggle("ub-pile-thick", count > 1);
-      target.appendChild(pile);
+      columns.get(target).push(pile);
     });
+    columns.forEach((nodes, parent) => orderBoardNodes(parent, nodes));
   }
 
   // ------------------------------------------------------------ chrome render
@@ -1852,9 +1858,14 @@
       </div>`;
     };
     const turn = Number(latestState.phaseTracker?.turn || 1);
-    totals.innerHTML = `${block("me", me)}<span class="ub-vs ub-turn" title="${esc(t("ubTurn"))} ${turn}"><small>${esc(t("ubTurn"))}</small><b>${turn}</b></span>${block("opp", opp)}`;
-    bindEssenceQuickControls(totals);
-    fitTotals(G, totals);
+    const changed = updateMarkup(totals, `${block("me", me)}<span class="ub-vs ub-turn" title="${esc(t("ubTurn"))} ${turn}"><small>${esc(t("ubTurn"))}</small><b>${turn}</b></span>${block("opp", opp)}`);
+    if (changed) bindEssenceQuickControls(totals);
+    // Fitting tries several layouts, each requiring a synchronous measurement.
+    const fitKey = [G.W, G.H, G.izW, G.stackTotals, document.fonts?.status].join("/");
+    if (changed || local.totalsFitKey !== fitKey) {
+      local.totalsFitKey = fitKey;
+      fitTotals(G, totals);
+    }
   }
 
   // True when a points pill, the "+" essence button or a floating essence runs
@@ -1966,7 +1977,7 @@
       body += node(key, x, y, 17);
     });
     body += node("transcendent", 0, transY, 14) + node("hollow", 0, hollowY, 14);
-    svg.innerHTML = `<defs><marker id="ubArrowDim" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker><marker id="ubArrowHead" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>${body}`;
+    updateMarkup(svg, `<defs><marker id="ubArrowDim" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker><marker id="ubArrowHead" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>${body}`);
     svg.classList.toggle("duel", Boolean(duel));
     svg.classList.toggle("has-arrow", body.includes("ub-wheel-arrow"));
     svg.style.setProperty("--me", players.me ? playerColor(players.me.id) : "#3fc9a8");
@@ -1982,11 +1993,11 @@
       const free = col.slotRects.slice(col.used).map((rect) => (
         `<span class="ub-slot" style="left:${rect.x - col.column.l}px;top:${rect.y}px;width:${rect.w}px;height:${rect.w * (rect.ratio || RATIO)}px">${esc(t("ubFreeSlot"))}</span>`
       )).join("");
-      node.innerHTML = `
+      updateMarkup(node, `
         <span class="ub-zlab" style="top:${col.iz.labelY}px"><span data-fit="interzone">${esc(t("ubInterzone"))}</span><b>${col.used}/${col.fullCapacity}</b></span>
         ${free}
         <span class="ub-divider" style="top:${col.divider}px"></span>
-        <span class="ub-zlab" style="top:${col.pz.labelY}px"><span data-fit="wills">${esc(t("ubWills"))}</span><b>${col.wills}</b></span>`;
+        <span class="ub-zlab" style="top:${col.pz.labelY}px"><span data-fit="wills">${esc(t("ubWills"))}</span><b>${col.wills}</b></span>`);
       node.style.setProperty("--pc", players[side] ? playerColor(players[side].id) : "transparent");
     }
   }
@@ -2178,7 +2189,7 @@
             <button type="button" data-ub-solo-toggle-hand aria-pressed="${String(local.soloHandExpanded)}" title="${esc(t(local.soloHandExpanded ? "ubCollapseOppHand" : "ubExpandOppHand"))}">${ICONS.expand}</button>
           </span>`
         : "";
-      node.innerHTML = `<span class="ub-dot" title="${esc(priorityId === player.id ? t("ubPriority") : "")}"></span><span class="ub-name" title="${esc(player.name)}">${esc(player.name)}</span>${soloControls}${passBadge}${activity}${handChip}${eye}`;
+      updateMarkup(node, `<span class="ub-dot" title="${esc(priorityId === player.id ? t("ubPriority") : "")}"></span><span class="ub-name" title="${esc(player.name)}">${esc(player.name)}</span>${soloControls}${passBadge}${activity}${handChip}${eye}`);
     }
     document.querySelectorAll("[data-ub-view-hand]").forEach((button) => {
       button.onclick = () => openHandView(button.dataset.ubViewHand);
@@ -2296,7 +2307,7 @@
       if (!player) { node.innerHTML = ""; continue; }
       const cards = receptacleCardPoints(player.zones.receptacle || {});
       const bonus = Number(player.score) || 0;
-      node.innerHTML = `<div><small>${esc(t("ubReceptacle"))}</small><b>${cards}</b></div><div><small>${esc(t("ubBonus"))}</small><b>${bonus >= 0 ? "+" : ""}${bonus}</b></div><div class="tot"><small>${esc(t("ubTotal"))}</small><b>${cards + bonus}</b></div>`;
+      updateMarkup(node, `<div><small>${esc(t("ubReceptacle"))}</small><b>${cards}</b></div><div><small>${esc(t("ubBonus"))}</small><b>${bonus >= 0 ? "+" : ""}${bonus}</b></div><div class="tot"><small>${esc(t("ubTotal"))}</small><b>${cards + bonus}</b></div>`);
     }
   }
 
@@ -2307,9 +2318,13 @@
     const opp = players.opp;
     if (!opp) { bar.innerHTML = ""; return; }
     const mini = [["deck", "deck"], ["graveyard", "graveyard"], ["exile", "exile"], ["receptacle", "receptacle"]]
-      .map(([zone]) => `<span class="mini" data-drop-zone="${esc(opp.id)}:${zone}" data-pile-summary="${esc(opp.id)}:${zone}" title="${esc(t(zone))}"><small>${esc(t(zone).slice(0, 5))}</small><i>${ICONS[ZONE_ICONS[zone]]}</i><b>${pileCount(opp, zone)}</b></span>`).join("");
+      .map(([zone]) => {
+        const key = `${esc(opp.id)}:${zone}`;
+        const drop = isObserver ? "" : ` data-drop-zone="${key}"`;
+        return `<span class="mini"${drop} data-pile-summary="${key}" title="${esc(t(zone))}"><small>${esc(t(zone).slice(0, 5))}</small><i>${ICONS[ZONE_ICONS[zone]]}</i><b>${pileCount(opp, zone)}</b></span>`;
+      }).join("");
     const points = receptaclePoints(opp.zones.receptacle || {}, opp.score);
-    bar.innerHTML = `<span class="v"><span class="long">${esc(t("ubPilesOf"))} </span>${esc(opp.name)}</span>${mini}<span class="pts">${points}</span><span class="chev">${ICONS.chevron}</span>`;
+    updateMarkup(bar, `<span class="v"><span class="long">${esc(t("ubPilesOf"))} </span>${esc(opp.name)}</span>${mini}<span class="pts">${points}</span><span class="chev">${ICONS.chevron}</span>`);
   }
 
   function manualStackItems() {
@@ -2356,10 +2371,10 @@
   function placeManualStackCards() {
     const list = document.getElementById("ubManualStack");
     if (!list) return;
-    list.innerHTML = "";
     if (!active()) return;
+    const ordered = [];
     manualStackItems().forEach((item) => {
-      const card = document.querySelector(`#battlefield .bf-card[data-item-id="${CSS.escape(item.id)}"]`);
+      const card = document.querySelector(`#battlefield .bf-card[data-item-id="${CSS.escape(item.id)}"], #ubManualStack .bf-card[data-item-id="${CSS.escape(item.id)}"]`);
       if (!card) return;
       card.classList.add("ub-mstack-card");
       card.style.left = "";
@@ -2369,8 +2384,9 @@
       const ratio = compactCardRatio(item);
       card.style.setProperty("--ub-card-base-height", `${Math.round(CARD_W * ratio)}px`);
       card.classList.toggle("ub-card-compact", ratio !== RATIO);
-      list.appendChild(card);
+      ordered.push(card);
     });
+    orderBoardNodes(list, ordered);
   }
 
   // the opponent's piles fold into a bar when the Stack needs the room
@@ -2487,12 +2503,16 @@
       if (!html || (entry.entry.type.includes("_") && html.includes(entry.entry.type))) return "";
       return `<p class="sys">${html}</p>`;
     }).join("");
-    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    log.innerHTML = rows || `<p class="sys">${esc(t("ubNothingYet"))}</p>`;
-    if (nearBottom || !log.dataset.ubScrolled) log.scrollTop = log.scrollHeight;
-    log.dataset.ubScrolled = "1";
-    wireLogCardNames(log);
-    wirePlayerLogCardNames(log);
+    const html = rows || `<p class="sys">${esc(t("ubNothingYet"))}</p>`;
+    if (local.logHtml !== html || !log.firstChild) {
+      const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      log.innerHTML = html;
+      local.logHtml = html;
+      if (nearBottom || !log.dataset.ubScrolled) log.scrollTop = log.scrollHeight;
+      log.dataset.ubScrolled = "1";
+      wireLogCardNames(log);
+      wirePlayerLogCardNames(log);
+    }
     const tabs = document.querySelectorAll("#ubChatTabs [data-ub-tab]");
     const labels = { all: "ubTabAll", chat: "ubTabChat", log: "ubTabLog" };
     const fitKeys = { all: "tabAll", chat: "tabChat", log: "tabLog" };
@@ -2564,7 +2584,6 @@
     screen.classList.toggle("ub-compact", G.compact);
     screen.classList.toggle("ub-phone", G.phone);
     syncAutoSkipButton(G.phone);
-    fitHand();
     renderZones(geometry);
     renderInterzones(geometry);
     renderTotals(G, players);
@@ -2579,6 +2598,7 @@
     syncStackEmpty();
     document.querySelector("#ubStack header b").textContent = t("ubStack");
     renderChat();
+    fitHand();
     layoutRight();
     syncToolState();
     syncBoardChoice();
@@ -3348,6 +3368,7 @@
 
   function startChoiceDrag(event, card, itemId) {
     if (event.button !== 0 || event.isPrimary === false) return;
+    const choiceKey = local.choice.key;
     const rect = card.getBoundingClientRect();
     const ghost = card.cloneNode(true);
     ghost.removeAttribute("id");
@@ -3384,7 +3405,16 @@
       else if (target) target.click();
       else if (!moved && choice.items.has(itemId)) choice.items.get(itemId).click();
     };
-    startCardPointerDrag(event, card, move, up);
+    startCardPointerDrag(event, card, move, up, {
+      replaceSource() {
+        if (local.choice?.key !== choiceKey || !local.choice.drag?.itemIds.has(itemId)) return;
+        const next = boardCardEl(itemId);
+        if (!next) return;
+        card = next;
+        if (moved) card.classList.add("ub-choice-lifted");
+        return card;
+      },
+    });
   }
 
   // ------------------------------------------------------------ wrapping
@@ -3453,7 +3483,10 @@
   });
 
   wrap("renderAll", (original) => function uiBetaRenderAll(...args) {
-    const result = original.apply(this, args);
+    let result;
+    local.renderingAll = true;
+    try { result = original.apply(this, args); }
+    finally { local.renderingAll = false; }
     if (active()) renderChrome();
     if (active()) showDrawDeltas();
     else if (local.handDeckCounts) local.handDeckCounts.clear();
@@ -3464,13 +3497,9 @@
     return result;
   });
   wrap("renderPiles", (original) => function uiBetaRenderPiles(...args) {
-    if (active()) {
-      // the previous piles live in the columns now: clear them first
-      document.querySelectorAll("#ubMyPiles .field-pile, #ubOppPiles .field-pile").forEach((pile) => pile.remove());
-    }
     const result = original.apply(this, args);
     if (active()) {
-      movePiles();
+      movePiles(result);
       decorateScoreAdjust();
       repositionOpenPopovers();
       // a pile's menu (the deck's draw, shuffle, reveal...) floats over the page
@@ -3590,7 +3619,7 @@
     const { me, opp } = sidePlayers();
     [[top, opp, false], [bottom, me, true]].forEach(([fan, player, isBottom]) => {
       fan.classList.toggle("hidden", !player);
-      fan.innerHTML = player ? observerFanHtml(player, isBottom) : "";
+      updateMarkup(fan, player ? observerFanHtml(player, isBottom) : "");
       fan.title = player ? `${player.name}: ${t("viewHand")}` : "";
       fan.onclick = (event) => {
         const card = event.target.closest("[data-opponent-hand-card]")?.dataset.opponentHandCard;
@@ -3606,7 +3635,7 @@
   });
   wrap("renderHandTray", (original) => function uiBetaRenderHandTray(...args) {
     const result = original.apply(this, args);
-    if (active()) { holdNewHandCards(); fitHand(); markHandEligibility(); }
+    if (active()) { holdNewHandCards(); if (!local.renderingAll) fitHand(); markHandEligibility(); }
     else local.handSeen = null;
     return result;
   });
@@ -3736,7 +3765,20 @@
       const payload = { type: "set_rules_field_zone", itemId: current.id, cardId: current.cardId, faceUp: current.faceUp, fieldZone: "confrontation", x: current.x, y: current.y };
       requestCardPlacement(payload, { cardId: current.cardId, zone: "battlefield", itemId: current.id });
     };
-    startCardPointerDrag(down, el, move, end);
+    startCardPointerDrag(down, el, move, end, {
+      replaceSource() {
+        const current = latestState?.battlefield?.find((entry) => entry.id === itemId);
+        if (!supportFromInterzoneAllowed(current)) return;
+        const next = boardCardEl(itemId);
+        if (!next) return;
+        el = next;
+        if (moved) {
+          el.classList.add("ub-support-drag");
+          zc.classList.add("ub-drop-ok");
+        }
+        return el;
+      },
+    });
   }
 
   // the beta table lays cards out itself: no manual layer order

@@ -126,7 +126,14 @@ const mime = {
           topPlayable: document.querySelector("#opponentHandFan [data-opponent-hand-card]").classList.contains("is-playable"),
         };
       });
-      await page.waitForTimeout(500);
+      const waitForTransform = locator => locator.evaluate(async element => {
+        await Promise.all(element.getAnimations().filter(a => a.transitionProperty === "transform")
+          .map(a => a.finished));
+      });
+      await Promise.all([
+        waitForTransform(page.locator("#opponentHandFan")),
+        waitForTransform(page.locator("#handArea")),
+      ]);
       Object.assign(setup, await page.evaluate(() => {
         const scaleOf = (element) => {
           const matrix = new DOMMatrix(getComputedStyle(element).transform);
@@ -140,7 +147,7 @@ const mime = {
 
       const topCard = page.locator("#opponentHandFan [data-opponent-hand-card]");
       await topCard.dispatchEvent("mouseenter");
-      await page.waitForTimeout(260);
+      await waitForTransform(page.locator(".hand-card-hover-clone.zoomed"));
       if (qaDir) {
         await page.screenshot({
           path: path.join(qaDir, `solo-p2-active-${viewport.width}x${viewport.height}.png`),
@@ -153,7 +160,7 @@ const mime = {
 
       const bottomCard = page.locator("#myHandTray [data-hand-card]");
       await bottomCard.dispatchEvent("mouseenter");
-      await page.waitForTimeout(260);
+      await waitForTransform(page.locator(".hand-card-hover-clone.zoomed"));
       const bottomHover = await page.locator(".hand-card-hover-clone").boundingBox();
       await bottomCard.dispatchEvent("mouseleave");
       await page.waitForTimeout(220);
@@ -197,7 +204,7 @@ const mime = {
       let expandedHand = null;
       if (expandButtonCount) {
         await expandButton.click();
-        await page.waitForTimeout(260);
+        await waitForTransform(topCard);
         const expandedTopCard = await page.locator("#opponentHandFan [data-opponent-hand-card]").boundingBox();
         const activeBottomCard = await page.locator("#myHandTray [data-hand-card]").boundingBox();
         expandedHand = {

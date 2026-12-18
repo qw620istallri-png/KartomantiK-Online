@@ -15,7 +15,7 @@ const { chromium } = require("playwright");
       cards += `<div class="hand-card ko-pop-in ko-rarity-card rarity-${rarity}${glitter ? " rarity-glitter-fx" : ""}" data-k="${rarity}${glitter ? "-glitter" : ""}" style="width:90px;height:126px">${img}</div>`;
     }
   }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     await page.setContent(`<html><head><style>${css}</style></head><body>${cards}</body></html>`);

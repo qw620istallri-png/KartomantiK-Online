@@ -32,11 +32,13 @@ They are always lost when the process restarts.
 
 Static client assets use versioned URLs and long-lived browser/CDN caching.
 
-Current assisted-rules asset version: `20261208-rules-beta-153-55`.
+Current assisted-rules asset version: `20261218-rules-beta-153-56`.
 
-When replacing a local asset, bump `20261208-rules-beta-153-55` in `public/index.html`
+When replacing a local asset, bump `20261218-rules-beta-153-56` in `public/index.html`
 (every `<script>` tag), `public/app.js` and `public/sw.js` together (the service worker's
 version is what tells installed apps that a new release is out).
+
+The [incremental rendering report](docs/RENDER_PERFORMANCE_153_56.md) covers the browser benchmarks and regression checks.
 
 ## Assisted-rules documentation
 

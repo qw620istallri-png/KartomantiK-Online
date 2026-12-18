@@ -5,6 +5,17 @@ const $ = (sel) => document.querySelector(sel);
 
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
+// Compare the renderer's output, not live innerHTML: focus, hover, choices
+// and animations can all modify the subtree between server messages.
+const renderedMarkup = new WeakMap();
+function updateMarkup(node, html, context = null) {
+  const previous = renderedMarkup.get(node);
+  if (previous?.html === html && previous.context === context && previous.first === node.firstChild) return false;
+  node.innerHTML = html;
+  renderedMarkup.set(node, { html, context, first: node.firstChild });
+  return true;
+}
+
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const ZONES = ["deck", "hand", "graveyard", "exile", "receptacle"];

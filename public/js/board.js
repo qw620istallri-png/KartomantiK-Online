@@ -433,16 +433,26 @@ function redoStroke() {
 
 function renderStrokes() {
   const svg = $("#drawLayer");
-  svg.querySelectorAll("polyline").forEach((el) => el.remove());
-  (latestState.strokes || []).forEach((s) => {
+  // A line being drawn has no server ID yet and must survive a peer update.
+  const lines = new Map([...svg.querySelectorAll("[data-stroke-id]")].map(el => [el.dataset.strokeId, el]));
+  (latestState.strokes || []).forEach((s, index) => {
+    const id = String(s.id ?? index);
+    const previous = lines.get(id);
+    lines.delete(id);
+    const key = JSON.stringify([mySeat(), s.points, s.color || playerColor(s.ownerId)]);
+    if (previous && boardRenderKeys.get(previous) === key) return;
     const pts = s.points.map(([x, y]) => rotateForSeat(x, y));
     const poly = makeSvgEl("polyline", {
       fill: "none", stroke: s.color || playerColor(s.ownerId), "stroke-width": 4,
       "stroke-linecap": "round", "stroke-linejoin": "round",
       points: pts.map((p) => `${p.x},${p.y}`).join(" "),
     });
-    svg.appendChild(poly);
+    poly.dataset.strokeId = id;
+    boardRenderKeys.set(poly, key);
+    if (previous) previous.replaceWith(poly);
+    else svg.appendChild(poly);
   });
+  lines.forEach(el => el.remove());
 }
 
 function rulesEffectTone(effect) {
@@ -479,7 +489,7 @@ function battlefieldItemCenter(item) {
 
 function renderRulesEffectLinks() {
   const svg = $("#rulesEffectLayer");
-  svg.replaceChildren();
+  const existing = new Map([...svg.children].map(el => [el.dataset.effectId, el]));
   const effects = latestState?.rulesEngine?.ongoingEffects || [];
   for (const effect of effects) {
     // A temporary modifier already has a visible stat marker on its target.
@@ -498,17 +508,25 @@ function renderRulesEffectLinks() {
     const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
     const control = { x: middle.x - dy / distance * bend, y: middle.y + dx / distance * bend };
     const pathData = `M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`;
+    const previous = existing.get(effect.id);
+    existing.delete(effect.id);
+    const label = rulesEffectDescription(effect);
+    const key = JSON.stringify([pathData, rulesEffectTone(effect), label]);
+    if (previous && boardRenderKeys.get(previous) === key) continue;
     const group = makeSvgEl("g", { "data-effect-id": effect.id });
+    boardRenderKeys.set(group, key);
     group.classList.add("rules-effect-link");
     group.style.setProperty("--effect-tone", rulesEffectTone(effect));
     const title = makeSvgEl("title", {});
-    title.textContent = rulesEffectDescription(effect);
+    title.textContent = label;
     group.appendChild(title);
     group.appendChild(makeSvgEl("path", { class: "rules-effect-link-shadow", d: pathData, "vector-effect": "non-scaling-stroke" }));
     group.appendChild(makeSvgEl("path", { class: "rules-effect-link-flow", d: pathData, "vector-effect": "non-scaling-stroke" }));
     group.appendChild(makeSvgEl("circle", { class: "rules-effect-link-node", cx: to.x, cy: to.y, r: 7, "vector-effect": "non-scaling-stroke" }));
-    svg.appendChild(group);
+    if (previous) previous.replaceWith(group);
+    else svg.appendChild(group);
   }
+  existing.forEach(el => el.remove());
 }
 
 function setRulesEffectHighlight(effectIds, highlighted) {
@@ -969,7 +987,7 @@ function wireRulesActivateMarker(cardElement, item) {
     counter.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      cardElement.querySelectorAll("[data-gem-essence]").forEach((button) => { button.disabled = true; });
+      cardElement.querySelectorAll("[data-gem-essence]").forEach((button) => { button.disabled = true; button.dataset.spent = ""; });
       if (soloControlsPlayer(controllerId)) beginSoloInteraction(controllerId);
       beginRulesBoardActivatedAction(item, counter.dataset.gemEssence);
     });
@@ -1052,6 +1070,12 @@ function animateBoardCard(el, item, pos) {
   if (arrival) {
     if (now < arrival.start + arrival.duration) {
       el.classList.add("bf-arrive");
+      el.addEventListener("animationend", function landed(event) {
+        if (event.target !== el || event.animationName !== "bf-arrive") return;
+        el.removeEventListener("animationend", landed);
+        el.classList.remove("bf-arrive");
+        if (pendingBoardArrivals.get(item.id) === arrival) pendingBoardArrivals.delete(item.id);
+      });
       el.style.setProperty("--bf-arrive-delay", `${Math.round(arrival.start - now)}ms`);
       el.style.setProperty("--bf-arrive-duration", `${arrival.duration}ms`);
       return;
@@ -1261,36 +1285,43 @@ function compactCardHasAdamant(item) {
   return /(?:^|\n)Adamant\./i.test(String(card?.originalEffect || card?.effect || ""));
 }
 
+// Never put a render key on the DOM: it may include private card data.
+// An unchanged node keeps its listeners, pointer capture and running effects.
+const boardRenderKeys = new WeakMap();
+
+function orderBoardNodes(parent, nodes) {
+  let next = null;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const node = nodes[i];
+    if (node.parentNode !== parent || node.nextElementSibling !== next) parent.insertBefore(node, next);
+    next = node;
+  }
+}
+
 function renderBattlefield() {
   $("#battlefieldBg").classList.toggle("rotated", mySeat() === 1);
-  renderPiles();
   const bf = $("#battlefield");
-  bf.querySelectorAll(".bf-card, .bf-token").forEach((el) => el.remove());
+  const cards = new Map($$("#battlefield > .bf-card, #ubManualStack > .bf-card").map(el => [el.dataset.itemId, el]));
+  const tokens = new Map($$("#battlefield > .bf-token").map(el => [el.dataset.tokenId, el]));
+  const ordered = [];
+  const viewer = [myPlayerId, isObserver, soloModeActive(), currentLanguage, latestState.rulesEngine?.enabled, latestState.ended];
   const boardLayout = new Map();
   // The table places cards by zone (see ui-beta.js).
   const betaPlacement = window.uiBeta?.active() ? window.uiBeta.placement() : null;
+  renderPiles();
 
   latestState.battlefield.forEach((item) => {
-    const el = document.createElement("div");
-    el.className = `bf-card${item.isCopy ? " is-copy" : ""}${item.fieldZone ? ` field-zone-${item.fieldZone}` : ""}${Math.round(Number(item.rotation || 0)) % 180 ? " is-exhausted" : ""}`;
-    el.dataset.itemId = item.id;
-    if (item.pendingSupportActionId) el.classList.add("is-pending-support");
-    if (item.fieldZone) el.dataset.fieldZone = item.fieldZone;
     const betaBox = betaPlacement?.get(item.id) || null;
     const pos = betaBox || stackedScreenPos(item) || rotateForSeat(item.x, item.y, PILE_W, PILE_H);
-    if (betaBox) el.style.scale = betaBox.k.toFixed(4);
-    el.style.left = pos.x + "px";
-    el.style.top = pos.y + "px";
     const previousLayout = lastBoardLayout?.get(item.id) || null;
+    const ongoingEffects = (latestState.rulesEngine?.ongoingEffects || []).filter(effect => effect.target?.itemId === item.id);
     const flippedUp = Boolean(previousLayout && !previousLayout.faceUp && item.faceUp);
     boardLayout.set(item.id, {
       x: pos.x, y: pos.y, rotation: item.rotation || 0, faceUp: Boolean(item.faceUp),
       power: item.effectivePower ?? null, counters: { ...(item.counters || {}) },
       controllerId: battlefieldItemControllerId(item),
-      ongoing: (latestState.rulesEngine?.ongoingEffects || []).filter((effect) => effect.target?.itemId === item.id).length,
+      ongoing: ongoingEffects.length,
     });
-    animateBoardCard(el, item, pos);
-    el.style.setProperty("--owner-color", playerColor(item.ownerId));
     const controllerId = battlefieldItemControllerId(item);
     const isMine = !isObserver && (
       controllerId === myPlayerId || soloControlsPlayer(controllerId)
@@ -1313,11 +1344,6 @@ function renderBattlefield() {
     } else {
       inner = `<div class="bf-card-face${compactKind === "back" ? " ub-compact-card-face ub-compact-card-face-back" : ""}"><div class="back-face"></div></div>`;
     }
-    const ongoingEffects = (latestState.rulesEngine?.ongoingEffects || []).filter((effect) => effect.target?.itemId === item.id);
-    if (ongoingEffects.length) {
-      el.classList.add("has-ongoing-effect");
-      el.style.setProperty("--effect-tone", rulesEffectTone(ongoingEffects[ongoingEffects.length - 1]));
-    }
     // a Will turned into a Manifestation has no printed Power: all of it shows as a badge
     const printedPower = item.isTokenCard
       ? item.power
@@ -1333,7 +1359,34 @@ function renderBattlefield() {
     const adamantMarkup = compactCardHasAdamant(item)
       ? `<span class="ub-adamant-badge" title="Adamant" aria-label="Adamant">${compactBattlefieldIcon("adamant")}</span>`
       : "";
-    el.innerHTML = `<div class="bf-card-inner" style="transform:rotate(${item.rotation || 0}deg)">${inner}${item.faceUp && item.cardId ? automationCoverageBadgeHtml(item.cardId) : ""}${rulesTemperamentMarkerMarkup(item, ongoingEffects)}${item.effectsDisabled ? `<span class="rules-effects-disabled-badge" title="${esc(t("rulesEffectsDisabled"))}" aria-label="${esc(t("rulesEffectsDisabled"))}">Ø</span>` : ""}${item.isCopy ? `<span class="copy-card-stamp">${esc(t("copyStamp"))}</span>` : ""}</div><div class="counters">${rulesCardCountersMarkup(item, ongoingEffects, printedPower)}</div>${rulesFieldZoneMarkerMarkup(item.fieldZone)}${rulesControllerMarkerMarkup(item)}${supportMarkup}${adamantMarkup}${rulesEffectMarkerMarkup(ongoingEffects)}${activationMarkup}`;
+    const html = `<div class="bf-card-inner" style="transform:rotate(${item.rotation || 0}deg)">${inner}${item.faceUp && item.cardId ? automationCoverageBadgeHtml(item.cardId) : ""}${rulesTemperamentMarkerMarkup(item, ongoingEffects)}${item.effectsDisabled ? `<span class="rules-effects-disabled-badge" title="${esc(t("rulesEffectsDisabled"))}" aria-label="${esc(t("rulesEffectsDisabled"))}">Ø</span>` : ""}${item.isCopy ? `<span class="copy-card-stamp">${esc(t("copyStamp"))}</span>` : ""}</div><div class="counters">${rulesCardCountersMarkup(item, ongoingEffects, printedPower)}</div>${rulesFieldZoneMarkerMarkup(item.fieldZone)}${rulesControllerMarkerMarkup(item)}${supportMarkup}${adamantMarkup}${rulesEffectMarkerMarkup(ongoingEffects)}${activationMarkup}`;
+    // Include the complete item captured by menus, plus derived markup
+    // (abilities, effects, counters) and layout affected by neighbouring cards.
+    const key = JSON.stringify([viewer, item, isMine, soloControlsPlayer(controllerId), playerColor(item.ownerId),
+      ongoingEffects, pos.x, pos.y, betaBox?.meta, betaBox?.k, betaBox?.info?.first, html]);
+    const old = cards.get(item.id);
+    cards.delete(item.id);
+    const inStack = betaPlacement && item.manualStack && !latestState.rulesEngine?.enabled;
+    if (previousLayout && old && boardRenderKeys.get(old) === key && !old.querySelector("[data-gem-essence][data-spent]")) {
+      if (!inStack) ordered.push(old);
+      return;
+    }
+    const el = document.createElement("div");
+    el.className = `bf-card${item.isCopy ? " is-copy" : ""}${item.fieldZone ? ` field-zone-${item.fieldZone}` : ""}${Math.round(Number(item.rotation || 0)) % 180 ? " is-exhausted" : ""}`;
+    el.dataset.itemId = item.id;
+    if (item.pendingSupportActionId) el.classList.add("is-pending-support");
+    if (item.fieldZone) el.dataset.fieldZone = item.fieldZone;
+    if (betaBox) el.style.scale = betaBox.k.toFixed(4);
+    el.style.left = pos.x + "px";
+    el.style.top = pos.y + "px";
+    boardRenderKeys.set(el, key);
+    el.style.setProperty("--owner-color", playerColor(item.ownerId));
+    if (ongoingEffects.length) {
+      el.classList.add("has-ongoing-effect");
+      el.style.setProperty("--effect-tone", rulesEffectTone(ongoingEffects[ongoingEffects.length - 1]));
+    }
+    el.innerHTML = html;
+    animateBoardCard(el, item, pos);
     if (!isObserver) bindCardDragSource(el, {
       kind: "battlefield",
       itemId: item.id,
@@ -1535,7 +1588,12 @@ function renderBattlefield() {
       showCardLabels(el, canSeeName ? cardName(item.cardId) : null, (latestState.players[item.ownerId] || {}).name || "");
     });
     if (betaBox) window.uiBeta.decorateCard(el, item, betaBox);
-    bf.appendChild(el);
+    if (old?.parentNode === bf) old.replaceWith(el);
+    else {
+      old?.remove();
+      bf.appendChild(el);
+    }
+    if (!inStack) ordered.push(el);
     if (item.faceUp) playBoardStatChanges(el, item, previousLayout);
     if (flippedUp && !item.isTokenCard) playCardFlipReveal(el, item);
     else if (el.classList.contains("bf-arrive") && !item.isTokenCard && item.cardId && !rulesVfxReducedMotion()) {
@@ -1549,10 +1607,22 @@ function renderBattlefield() {
     wireRulesActivateMarker(el, item);
     bindRarityPointer(el.querySelector(".bf-card-face.ko-rarity-card"), false, el);
   });
+  for (const [id, card] of cards) {
+    card.remove();
+    pendingBoardArrivals.delete(id);
+  }
   lastBoardLayout = boardLayout;
 
   latestState.tokens.forEach((token) => {
+    const key = JSON.stringify([viewer, token, mySeat(), playerColor(token.ownerId)]);
+    const old = tokens.get(token.id);
+    tokens.delete(token.id);
+    if (old && boardRenderKeys.get(old) === key) {
+      ordered.push(old);
+      return;
+    }
     const el = document.createElement("div");
+    boardRenderKeys.set(el, key);
     el.className = "bf-token" + (token.isEssence ? " bf-essence" : "");
     el.dataset.tokenId = token.id;
     const tpos = rotateForSeat(token.x, token.y, TOKEN_W, TOKEN_H);
@@ -1588,8 +1658,15 @@ function renderBattlefield() {
         ]);
       });
     }
-    bf.appendChild(el);
+    if (old?.parentNode === bf) old.replaceWith(el);
+    else {
+      old?.remove();
+      bf.appendChild(el);
+    }
+    ordered.push(el);
   });
+  tokens.forEach(el => el.remove());
+  orderBoardNodes(bf, ordered);
   renderRulesEffectLinks();
   rearmRulesBoardTargetsIfDetached();
 }

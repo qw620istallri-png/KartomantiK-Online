@@ -105,13 +105,14 @@ function setZoneCountValue(kind, key, value) {
 
 function zoneCountGroupHtml(kind, ownerId, zone, label) {
   const key = `${esc(ownerId)}:${zone}`;
-  const value = zoneCountValue(kind, `${ownerId}:${zone}`);
+  // The number is local input state. Restore it in wireZoneButtons so
+  // typing doesn't change the pile's render key on the next peer update.
   const inputAttr = kind === "scry" ? "data-scry-n-input" : "data-reveal-n-input";
   const actionAttr = kind === "scry" ? "data-scry" : "data-reveal-n";
   return `<span class="reveal-n-group">
-      <button type="button" class="reveal-n-step" data-count-step="-1" data-count-kind="${kind}" data-count-key="${key}" aria-label="${esc(t("decrease"))}"${value <= ZONE_COUNT_MIN ? " disabled" : ""}>−</button>
-      <input type="number" inputmode="numeric" pattern="[0-9]*" min="${ZONE_COUNT_MIN}" max="${ZONE_COUNT_MAX}" value="${value}" ${inputAttr}="${key}" data-count-kind="${kind}" aria-label="${esc(label)}">
-      <button type="button" class="reveal-n-step" data-count-step="1" data-count-kind="${kind}" data-count-key="${key}" aria-label="${esc(t("increase"))}"${value >= ZONE_COUNT_MAX ? " disabled" : ""}>+</button>
+      <button type="button" class="reveal-n-step" data-count-step="-1" data-count-kind="${kind}" data-count-key="${key}" aria-label="${esc(t("decrease"))}">−</button>
+      <input type="number" inputmode="numeric" pattern="[0-9]*" min="${ZONE_COUNT_MIN}" max="${ZONE_COUNT_MAX}" ${inputAttr}="${key}" data-count-kind="${kind}" aria-label="${esc(label)}">
+      <button type="button" class="reveal-n-step" data-count-step="1" data-count-kind="${kind}" data-count-key="${key}" aria-label="${esc(t("increase"))}">+</button>
       <button type="button" class="reveal-n-go" ${actionAttr}="${key}">${esc(label)}</button>
     </span>`;
 }
@@ -323,40 +324,38 @@ function initPileCalibration() {
   };
 }
 
-function bindPileCalibration() {
-  $$(".field-pile").forEach((el) => {
-    el.classList.toggle("calibrating", !pilesLocked);
-    if (pilesLocked) return;
-    el.addEventListener("pointerdown", (event) => {
-      if (event.target.closest("button")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const overrideKey = el.dataset.overrideKey;
-      const move = (e) => {
-        const rect = $("#battlefieldWrap").getBoundingClientRect();
-        // this is already screen/display space — no flip involved any more,
-        // since a pile's position is now looked up directly per (viewer, owner)
-        const pos = { x: (e.clientX - rect.left - panX) / zoomLevel - 75, y: (e.clientY - rect.top - panY) / zoomLevel - 105 };
-        pileOverrides[overrideKey] = pos;
-        el.style.left = pos.x + "px";
-        el.style.top = pos.y + "px";
-        el.querySelector(".pile-coords").textContent = `${el.dataset.zone}: ${Math.round(pos.x)}, ${Math.round(pos.y)}`;
-      };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-        savePileOverrides();
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
-    });
-    el.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      showContextMenu(event.clientX, event.clientY, [
-        { label: t("resetPilePosition"), onSelect: () => { delete pileOverrides[el.dataset.overrideKey]; savePileOverrides(); renderPiles(); } },
-      ]);
-    });
+function bindPileCalibration(el) {
+  el.classList.toggle("calibrating", !pilesLocked);
+  if (pilesLocked) return;
+  el.addEventListener("pointerdown", (event) => {
+    if (event.target.closest("button")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const overrideKey = el.dataset.overrideKey;
+    const move = (e) => {
+      const rect = $("#battlefieldWrap").getBoundingClientRect();
+      // this is already screen/display space — no flip involved any more,
+      // since a pile's position is now looked up directly per (viewer, owner)
+      const pos = { x: (e.clientX - rect.left - panX) / zoomLevel - 75, y: (e.clientY - rect.top - panY) / zoomLevel - 105 };
+      pileOverrides[overrideKey] = pos;
+      el.style.left = pos.x + "px";
+      el.style.top = pos.y + "px";
+      el.querySelector(".pile-coords").textContent = `${el.dataset.zone}: ${Math.round(pos.x)}, ${Math.round(pos.y)}`;
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      savePileOverrides();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  el.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    showContextMenu(event.clientX, event.clientY, [
+      { label: t("resetPilePosition"), onSelect: () => { delete pileOverrides[el.dataset.overrideKey]; savePileOverrides(); renderPiles(); } },
+    ]);
   });
 }
 
@@ -378,9 +377,13 @@ function splitZoneCardKey(key) {
   return [ownerId, zone, cardId];
 }
 
+const pileRenderKeys = new WeakMap();
+
 function renderPiles() {
   const bf = $("#battlefield");
-  bf.querySelectorAll(".field-pile").forEach((el) => el.remove());
+  const existing = new Map($$("#battlefield > .field-pile, .ub-piles > .field-pile")
+    .map(pile => [pile.dataset.fieldPile, pile]));
+  const piles = [];
   const pileZones = ["deck", "graveyard", "exile", "receptacle"];
   Object.values(latestState.players).forEach((player) => {
     pileZones.forEach((zone) => {
@@ -390,11 +393,33 @@ function renderPiles() {
       const canAct = !isObserver && (isMine || !PRIVATE_ZONES.has(zone));
       const overrideKey = `${mySeat()}:${player.seat}:${zone}`;
       const pos = pileOverrides[overrideKey] || PILE_SCREEN_POS[mySeat()][player.seat][zone];
-      bf.insertAdjacentHTML("beforeend", pileFieldHtml(player.id, zone, zoneData, canView, canAct, pos, player.score, overrideKey, pos));
+      const html = pileFieldHtml(player.id, zone, zoneData, canView, canAct, pos, player.score, overrideKey, pos);
+      const id = player.id + ":" + zone;
+      const key = JSON.stringify([html, pilesLocked, isObserver, isMine, soloControlsPlayer(player.id),
+        latestState.rulesEngine?.enabled, zoneData.entryVersions]);
+      let pile = existing.get(id);
+      existing.delete(id);
+      if (!pile || pileRenderKeys.get(pile) !== key) {
+        const template = document.createElement("template");
+        template.innerHTML = html;
+        const next = template.content.firstElementChild;
+        if (pile) pile.replaceWith(next);
+        else bf.appendChild(next);
+        pile = next;
+        pileRenderKeys.set(pile, key);
+        wirePile(pile);
+      }
+      piles.push(pile);
     });
   });
-  wireZoneButtons();
-  $$("[data-pile-trigger]").forEach((el) => {
+  existing.forEach(pile => pile.remove());
+  repositionOpenPopovers();
+  return piles;
+}
+
+function wirePile(pile) {
+  wireZoneButtons(pile);
+  pile.querySelectorAll("[data-pile-trigger]").forEach((el) => {
     el.onclick = () => {
       const [ownerId, zone] = splitOwnerSuffixKey(el.dataset.pileTrigger);
       // choosing a target (Exile): the pile's legal cards open in the target picker
@@ -407,7 +432,7 @@ function renderPiles() {
       toggleZone(el.dataset.pileTrigger);
     };
   });
-  $$("[data-pile-top-card]").forEach((el) => {
+  pile.querySelectorAll("[data-pile-top-card]").forEach((el) => {
     const pile = el.closest("[data-field-pile]");
     const [fromOwnerId, fromZone] = splitOwnerSuffixKey(pile.dataset.fieldPile);
     bindCardDragSource(el, {
@@ -416,14 +441,14 @@ function renderPiles() {
       actingPlayerId: soloControlsPlayer(fromOwnerId) ? fromOwnerId : null,
     });
   });
-  $$("[data-limbo-play-open]").forEach((el) => {
+  pile.querySelectorAll("[data-limbo-play-open]").forEach((el) => {
     el.onclick = (event) => {
       event.stopPropagation();
       openLimboPlayPanel();
     };
     el.onpointerdown = (event) => event.stopPropagation();
   });
-  $$("[data-rules-zone-play-card]").forEach((el) => {
+  pile.querySelectorAll("[data-rules-zone-play-card]").forEach((el) => {
     const cardId = el.dataset.rulesZonePlayCard;
     el.onclick = (event) => {
       event.stopPropagation();
@@ -445,15 +470,14 @@ function renderPiles() {
       });
     }
   });
-  $$("[data-score-delta]").forEach((btn) => {
+  pile.querySelectorAll("[data-score-delta]").forEach((btn) => {
     btn.onclick = (event) => {
       event.stopPropagation();
       const [pid, delta] = splitOwnerSuffixKey(btn.dataset.scoreDelta);
       send({ type: "set_score", playerId: pid, delta: Number(delta) });
     };
   });
-  bindPileCalibration();
-  repositionOpenPopovers();
+  bindPileCalibration(pile);
 }
 
 // .zone-popover is normally centred below its pile via pure CSS, which

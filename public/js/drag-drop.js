@@ -85,26 +85,26 @@ function playFromHand(cardId, faceUp) {
   } : null);
 }
 
-function wireZoneButtons() {
-  $$("[data-toggle-zone]").forEach((btn) => {
+function wireZoneButtons(pile) {
+  pile.querySelectorAll("[data-toggle-zone]").forEach((btn) => {
     btn.onclick = (event) => {
       event.stopPropagation();
       toggleZone(btn.dataset.toggleZone);
     };
   });
-  $$("[data-draw]").forEach((btn) => {
+  pile.querySelectorAll("[data-draw]").forEach((btn) => {
     btn.onclick = (e) => { e.stopPropagation(); send({ type: "draw", count: 1 }); };
   });
-  $$("[data-draw-limit]").forEach((btn) => {
+  pile.querySelectorAll("[data-draw-limit]").forEach((btn) => {
     btn.onclick = (e) => { e.stopPropagation(); send({ type: "draw_to_limit" }); };
   });
-  $$("[data-discard-top]").forEach((btn) => {
+  pile.querySelectorAll("[data-discard-top]").forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
       send({ type: "move_card", fromOwnerId: btn.dataset.discardTop, fromZone: "deck", toOwnerId: btn.dataset.discardTop, toZone: "graveyard" });
     };
   });
-  $$("[data-discard-random]").forEach((btn) => {
+  pile.querySelectorAll("[data-discard-random]").forEach((btn) => {
     const [ownerId, zone] = splitOwnerSuffixKey(btn.dataset.discardRandom);
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -112,11 +112,11 @@ function wireZoneButtons() {
       pulseZone(ownerId, zone);
     };
   });
-  $$("[data-shuffle]").forEach((btn) => {
+  pile.querySelectorAll("[data-shuffle]").forEach((btn) => {
     const [ownerId, zone] = splitOwnerSuffixKey(btn.dataset.shuffle);
     btn.onclick = (e) => { e.stopPropagation(); send({ type: "shuffle", ownerId, zone }); pulseZone(ownerId, zone); };
   });
-  $$("[data-reveal-n]").forEach((btn) => {
+  pile.querySelectorAll("[data-reveal-n]").forEach((btn) => {
     const [ownerId, zone] = splitOwnerSuffixKey(btn.dataset.revealN);
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -125,7 +125,7 @@ function wireZoneButtons() {
       send({ type: "reveal", ownerId, zone, count: n });
     };
   });
-  $$("[data-scry]").forEach((btn) => {
+  pile.querySelectorAll("[data-scry]").forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
       const input = document.querySelector(`[data-scry-n-input="${btn.dataset.scry}"]`);
@@ -133,18 +133,28 @@ function wireZoneButtons() {
       send({ type: "scry", count: n });
     };
   });
-  $$("[data-reveal-n-input], [data-scry-n-input]").forEach((input) => {
+  const syncSteps = (input, value) => {
+    input.parentElement.querySelectorAll("[data-count-step]").forEach((step) => {
+      step.disabled = Number(step.dataset.countStep) < 0 ? value <= ZONE_COUNT_MIN : value >= ZONE_COUNT_MAX;
+    });
+  };
+  pile.querySelectorAll("[data-reveal-n-input], [data-scry-n-input]").forEach((input) => {
     const key = input.dataset.scryNInput || input.dataset.revealNInput;
     const kind = input.dataset.countKind;
+    input.value = zoneCountValue(kind, key);
+    syncSteps(input, Number(input.value));
     input.onclick = (e) => e.stopPropagation();
     input.onpointerdown = (e) => e.stopPropagation();
     // remember what was typed so a re-render (phone keyboard resize) keeps it
     input.oninput = () => {
-      if (input.value !== "") setZoneCountValue(kind, key, input.value);
+      if (input.value !== "") syncSteps(input, setZoneCountValue(kind, key, input.value));
     };
-    input.onchange = () => { input.value = setZoneCountValue(kind, key, input.value || 1); };
+    input.onchange = () => {
+      input.value = setZoneCountValue(kind, key, input.value || 1);
+      syncSteps(input, Number(input.value));
+    };
   });
-  $$("[data-count-step]").forEach((btn) => {
+  pile.querySelectorAll("[data-count-step]").forEach((btn) => {
     btn.onpointerdown = (e) => e.stopPropagation();
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -152,13 +162,13 @@ function wireZoneButtons() {
       const attr = kind === "scry" ? "data-scry-n-input" : "data-reveal-n-input";
       const input = btn.parentElement?.querySelector(`[${attr}]`);
       const n = setZoneCountValue(kind, key, Number(input?.value || zoneCountValue(kind, key)) + Number(btn.dataset.countStep));
-      if (input) input.value = n;
-      btn.parentElement?.querySelectorAll("[data-count-step]").forEach((step) => {
-        step.disabled = Number(step.dataset.countStep) < 0 ? n <= ZONE_COUNT_MIN : n >= ZONE_COUNT_MAX;
-      });
+      if (input) {
+        input.value = n;
+        syncSteps(input, n);
+      }
     };
   });
-  $$("[data-open-pile-browser]").forEach((btn) => {
+  pile.querySelectorAll("[data-open-pile-browser]").forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
       const [ownerId, zone] = splitOwnerSuffixKey(btn.dataset.openPileBrowser);
@@ -168,7 +178,7 @@ function wireZoneButtons() {
   // scoped to the small inline pile lists — the deck/pile BROWSER modal wires
   // its own (larger) copies of these same [data-zone-card] cards itself (see
   // wirePileBrowserCards), since it isn't re-rendered by this function
-  $$(".zone-list [data-zone-card]").forEach((el) => {
+  pile.querySelectorAll(".zone-list [data-zone-card]").forEach((el) => {
     const [ownerId, zone, cardId] = splitZoneCardKey(el.dataset.zoneCard);
     const cardOwnerId = el.dataset.cardOwner || ownerId;
     bindCardDragSource(el, { kind: "card", cardId, cardOwnerId, fromOwnerId: ownerId, fromZone: zone });
@@ -193,7 +203,7 @@ function wireZoneButtons() {
       showContextMenu(event.clientX, event.clientY, betaMenuItems(items));
     });
   });
-  $$("[data-preview-card]").forEach((el) => {
+  pile.querySelectorAll("[data-preview-card]").forEach((el) => {
     el.addEventListener("mouseenter", () => showCardPreview(el.dataset.previewCard, el));
     el.addEventListener("mouseleave", hideCardPreview);
   });
@@ -260,15 +270,24 @@ function updateTouchStackIntent(x, y, ctx) {
   }
   const anchor = stackAnchorAt(x, y, ctx.itemId, true);
   if (!anchor?.anchorEl.matches(".ub-zone-interzone, .ub-zone-will")) { clearTouchStackIntent(); return; }
-  if (touchStackIntent?.id === anchor.anchorId && Math.hypot(x-touchStackIntent.x, y-touchStackIntent.y) <= 8) return;
+  if (touchStackIntent?.id === anchor.anchorId && Math.hypot(x-touchStackIntent.x, y-touchStackIntent.y) <= 8) {
+    // Keep the hold timer and its visual hint across board redraws.
+    if (touchStackIntent.el !== anchor.anchorEl) {
+      touchStackIntent.el = anchor.anchorEl;
+      if (Date.now() - touchStackIntent.since >= 480) showTouchStackHint(touchStackIntent);
+    }
+    return;
+  }
   clearTouchStackIntent();
   const intent = { id: anchor.anchorId, el: anchor.anchorEl, x, y, since: Date.now() };
-  intent.timer = setTimeout(() => {
-    if (touchStackIntent !== intent || !intent.el.isConnected) return;
-    intent.el.dataset.stackHint = t("manualStackReady");
-    intent.el.classList.add("ub-stack-ready");
-  }, 480);
+  intent.timer = setTimeout(() => showTouchStackHint(intent), 480);
   touchStackIntent = intent;
+}
+
+function showTouchStackHint(intent) {
+  if (touchStackIntent !== intent || !intent.el.isConnected) return;
+  intent.el.dataset.stackHint = t("manualStackReady");
+  intent.el.classList.add("ub-stack-ready");
 }
 
 function dropTargetElAt(x, y) {
@@ -596,9 +615,11 @@ function reorderHandDrop(cardId, clientX) {
 // the window, and state updates can detach its source before it arrives.
 let activeCardPointerDrag = null;
 
-function startCardPointerDrag(down, source, onMove, onEnd, { capture = true } = {}) {
+function startCardPointerDrag(down, source, onMove, onEnd, { capture = true, replaceSource } = {}) {
   activeCardPointerDrag?.();
   let ended = false;
+  let lastMove = null;
+  let dragState = latestState;
   const matches = (event) => event.pointerId === down.pointerId;
   const finish = (event) => {
     if (ended) return;
@@ -620,35 +641,76 @@ function startCardPointerDrag(down, source, onMove, onEnd, { capture = true } = 
   const visibility = () => { if (document.hidden) cancel(); };
   const replace = (event) => { if (event.button === 0 && event.isPrimary !== false) cancel(); };
   const lost = (event) => { if (matches(event)) cancel(); };
+  const captureSource = () => {
+    if (!capture) return;
+    source.addEventListener("lostpointercapture", lost);
+    // Synthetic events may not have a live browser pointer to capture.
+    try { source.setPointerCapture(down.pointerId); } catch {}
+  };
+  // A retained card can lose a choice or gain a new drop target. Recheck
+  // once per snapshot and only transfer capture if the node changed.
+  const refreshSource = () => {
+    if (source.isConnected && (!replaceSource || dragState === latestState)) return true;
+    dragState = latestState;
+    const next = !latestState?.ended && replaceSource?.();
+    if (!next?.isConnected) {
+      cancel();
+      return false;
+    }
+    if (next !== source) {
+      source.removeEventListener("lostpointercapture", lost);
+      source = next;
+      captureSource();
+    }
+    if (lastMove) onMove(lastMove);
+    return true;
+  };
   const move = (event) => {
     if (!matches(event)) return;
-    if (!source.isConnected || (["mouse", "pen"].includes(event.pointerType) && !(event.buttons & 1))) {
+    if (["mouse", "pen"].includes(event.pointerType) && !(event.buttons & 1)) {
       cancel();
       return;
     }
+    if (!refreshSource()) return;
+    lastMove = event;
     onMove(event);
   };
-  const up = (event) => { if (matches(event)) finish(event); };
-  const observer = new MutationObserver(() => { if (!source.isConnected) cancel(); });
+  const up = (event) => {
+    if (!matches(event)) return;
+    if (event.type === "pointercancel" || refreshSource()) finish(event);
+  };
+  const observer = new MutationObserver(refreshSource);
   activeCardPointerDrag = cancel;
   observer.observe(document.body, { childList: true, subtree: true });
   window.addEventListener("pointermove", move, true);
   window.addEventListener("pointerup", up, true);
   window.addEventListener("pointercancel", up, true);
   window.addEventListener("pointerdown", replace, true);
-  if (capture) source.addEventListener("lostpointercapture", lost);
+  captureSource();
   window.addEventListener("blur", cancel);
   window.addEventListener("pagehide", cancel);
   document.addEventListener("visibilitychange", visibility);
-  // Keep receiving releases outside the card/window; synthetic events used
-  // by previews/tests may not have a live browser pointer to capture.
-  if (capture) {
-    try { source.setPointerCapture(down.pointerId); } catch {}
-  }
 }
 
-function bindCardDragSource(el, ctx, { touchScroll = false } = {}) {
-  el.addEventListener("pointerdown", (event) => {
+// Only live, bound sources qualify. Hover clones and animation snapshots
+// copy the markup but do not have a drag context.
+const cardDragContexts = new WeakMap();
+
+function cardDragKey(ctx) {
+  const zone = latestState?.players?.[ctx.fromOwnerId]?.zones?.[ctx.fromZone];
+  return JSON.stringify([
+    ctx.kind, ctx.itemId, ctx.fromOwnerId, ctx.fromZone, ctx.cardId, ctx.cardOwnerId,
+    ctx.actingPlayerId, ctx.suspensionId, ctx.ghostHostId, ctx.paymentKey,
+    zone?.entryVersions?.[ctx.cardId], latestState?.rulesEngine?.enabled,
+    ctx.fromZone === "hand" ? rulesHandDropChoice()?.id : null,
+  ]);
+}
+
+function bindCardDragSource(source, context, { touchScroll = false } = {}) {
+  cardDragContexts.set(source, context);
+  source.dataset.cardDragSource = context.itemId ?? context.cardId;
+  source.addEventListener("pointerdown", (event) => {
+    let el = source, ctx = context;
     if (event.button !== 0 || event.isPrimary === false) return;
     if (touchScroll && event.pointerType === "touch") return;
     const control = event.target.closest("button, select");
@@ -658,6 +720,19 @@ function bindCardDragSource(el, ctx, { touchScroll = false } = {}) {
     if (ctx.fromZone === "hand" && handDrawLocked() && latestState?.rulesEngine?.enabled) return;
     event.preventDefault();
     const startX = event.clientX, startY = event.clientY;
+    const key = cardDragKey(ctx);
+    const replaceSource = () => {
+      if (el.isConnected) return cardDragKey(ctx) === key ? el : null;
+      const id = CSS.escape(source.dataset.cardDragSource);
+      for (const candidate of document.querySelectorAll(`[data-card-drag-source="${id}"]`)) {
+        const next = cardDragContexts.get(candidate);
+        if (next && cardDragKey(next) === key) {
+          ctx = next; // The same hand card can now have a different index.
+          el = candidate;
+          return el;
+        }
+      }
+    };
     let moved = false;
     let ghost = null;
     const move = (e) => {
@@ -685,7 +760,7 @@ function bindCardDragSource(el, ctx, { touchScroll = false } = {}) {
         removeGhost(ghost);
       }
     };
-    startCardPointerDrag(event, el, move, up);
+    startCardPointerDrag(event, el, move, up, { replaceSource });
   });
 }
 

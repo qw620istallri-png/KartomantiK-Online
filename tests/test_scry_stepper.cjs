@@ -67,10 +67,16 @@ function startServer() {
     await page.waitForTimeout(250);
     assert.equal(await page.evaluate(() => document.activeElement?.dataset?.scryNInput), "p1:deck", "field keeps the focus while typing");
     await input.fill("7");
-    // a later re-render (state update) keeps the typed number
-    await page.evaluate(() => renderAll());
+    // An unrelated update cannot dismiss the keyboard midway through input.
+    await page.evaluate(() => {
+      latestState.players.p2.score++;
+      renderAll();
+    });
     assert.equal(await page.locator('[data-scry-n-input="p1:deck"]').inputValue(), "7", "typed count survives a re-render");
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.scryNInput), "p1:deck", "peer update preserves focus");
     await page.evaluate(() => document.activeElement?.blur());
+    await page.evaluate(() => { toggleZone("p1:deck"); toggleZone("p1:deck"); });
+    assert.equal(await input.inputValue(), "7", "reopening the menu restores the count");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(400);
     await page.locator('[data-scry="p1:deck"]').dispatchEvent("click");

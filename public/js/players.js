@@ -158,11 +158,11 @@ function renderMyInfoStrip() {
   if (!me) return;
   const handZone = me.zones.hand;
   const handCount = handZone.count !== undefined ? handZone.count : (handZone.cards || []).length;
-  strip.innerHTML = `
+  const html = `
     <span class="my-info-badge" title="${esc(t("hand"))}"><span class="hand-stack-icon" style="--owner-color:${playerColor(me.id)}"><span class="hand-stack-card"></span><span class="hand-stack-card"></span><span class="hand-stack-card"></span></span><b>${handCount}</b></span>
     <span class="opp-vessel-badge" data-vessel-badge="${esc(me.id)}" title="${esc(t("receptacle"))}">${receptaclePoints(me.zones.receptacle, me.score)} ${esc(t("vesselPoints"))}</span>
     <span class="cz-essence-control">${essenceQuickPickerMarkup(me.id)}<span class="opp-power-badge" title="${esc(t("rulesPowerTotal"))}">⚔ ${confrontationPowerOf(me.id)}${activeTemperamentOf(me.id)}</span></span>`;
-  bindEssenceQuickControls(strip);
+  if (updateMarkup(strip, html, me.id)) bindEssenceQuickControls(strip);
 }
 
 function renderOppRows() {
@@ -177,7 +177,7 @@ function renderOppRows() {
   const primaryPlayerId = soloModeActive()
     ? soloPrimaryPlayerId
     : myPlayerId;
-  rows.innerHTML = Object.values(latestState.players)
+  const html = Object.values(latestState.players)
     .filter((p) => isObserver || p.id !== primaryPlayerId)
     .map((p) => {
       const handZone = p.zones.hand;
@@ -231,6 +231,10 @@ function renderOppRows() {
       </div>`;
     })
     .join("");
+  if (!updateMarkup(rows, html)) {
+    renderOpponentHandFan();
+    return;
+  }
   $$("[data-view-hand]").forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -308,7 +312,7 @@ function renderOpponentHandFan() {
   fan.classList.toggle("hidden", count === 0);
   fan.setAttribute("aria-label", `${t("opponentHand")} ${count}`);
   fan.title = `${opponent.name}: ${t("viewHand")} (${count})`;
-  fan.innerHTML = slots.map((cardId, index) => {
+  const html = slots.map((cardId, index) => {
     const center = index - (count - 1) / 2;
     const rotate = -Math.max(-15, Math.min(15, center * 3.5));
     const arc = -Math.abs(center) * Math.abs(center) * 1.7;
@@ -322,6 +326,7 @@ function renderOpponentHandFan() {
     );
     return `<button type="button" class="opponent-hand-card is-known${playable ? " is-playable" : ""}" data-opponent-hand-slot="${index}" data-opponent-hand-card="${esc(cardId)}" data-solo-player-id="${solo ? esc(opponent.id) : ""}" style="--fan-rotate:${rotate}deg;--fan-arc:${arc}px;--fan-x:${offset}px;--fan-c:${center};--fan-z:${index};--owner-color:${esc(playerColor(opponent.id))}" title="${esc(cardName(cardId))}"><img src="${esc(cardImage(cardId))}" alt="${esc(cardName(cardId))}"></button>`;
   }).join("");
+  if (!updateMarkup(fan, html, JSON.stringify([opponent.id, solo, hand.entryVersions]))) return;
   if (solo) {
     fan.onclick = null;
     fan.querySelectorAll("[data-opponent-hand-card]").forEach((element) => {
@@ -435,9 +440,10 @@ function openHandView(playerId) {
     ).join("");
   }
   $("#handViewTitle").textContent = `${player.name}${isMine ? ` (${t("you")})` : ""} — ${count} ${count === 1 ? t("card") : t("cards")}`;
-  $("#handViewCards").innerHTML = cardsHtml || `<p style="color:#cfc7a8;font-size:14px">${esc(t("cards"))}: 0</p>`;
   $("#handViewPanel").dataset.viewingPlayer = playerId;
   $("#handViewPanel").classList.remove("hidden");
+  const html = cardsHtml || `<p style="color:#cfc7a8;font-size:14px">${esc(t("cards"))}: 0</p>`;
+  if (!updateMarkup($("#handViewCards"), html, JSON.stringify([playerId, canRequest]))) return;
   // Inspect: an observer or the hand's own owner can inspect any card here;
   // any other player only ever gets a real cardId on cards that have already
   // been revealed at some point (see hvCardHtml above) — everything else is
@@ -525,10 +531,11 @@ function openPileBrowser(ownerId, zone) {
   $("#deckBrowserHeading").textContent = `${player.name} — ${t(zone)} (${cards.length})`;
   const query = deckListNormalizedName($("#deckBrowserFilter").value);
   const shown = cards.filter(cid => !query || deckListNormalizedName(cardName(cid)).includes(query));
-  $("#deckBrowserCards").innerHTML = shown.map((cid) => dbCardHtml(ownerId, zone, cid)).join("") || `<p class="deck-browser-empty" role="status">${esc(t("deckBrowserNoResults"))}</p>`;
+  const html = shown.map((cid) => dbCardHtml(ownerId, zone, cid)).join("") || `<p class="deck-browser-empty" role="status">${esc(t("deckBrowserNoResults"))}</p>`;
   $("#deckBrowserValidateBtn").disabled = pileBrowserStaged.size === 0;
   $("#deckBrowserPanel").classList.remove("hidden");
-  wirePileBrowserCards(ownerId, zone);
+  const context = JSON.stringify([ownerId, zone, player.zones[zone].entryVersions, isObserver, myPlayerId]);
+  if (updateMarkup($("#deckBrowserCards"), html, context)) wirePileBrowserCards(ownerId, zone);
 }
 
 function stagePileBrowserChoice(ownerId, zone, cardId, entry) {

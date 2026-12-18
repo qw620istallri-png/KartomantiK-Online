@@ -45,6 +45,12 @@ const { chromium } = require("playwright");
         tx: target.x + target.width / 2, ty: target.y + target.height / 2 };
     };
     const count = () => page.locator(".drag-ghost").count();
+    const opponentUpdate = () => page.evaluate(() => {
+      const state = structuredClone(latestState);
+      state.type = "state";
+      state.players.p2.score++;
+      handleServerMessage(state);
+    });
     await setup();
     const p = await points();
     await page.mouse.move(p.x, p.y); await page.mouse.down();
@@ -77,7 +83,7 @@ const { chromium } = require("playwright");
     console.log("Missing-release reproduction:", missingRelease);
     assert.deepEqual(missingRelease, { before: { count: 1, opacity: "0.65" }, after: 0, sent: 0 });
 
-    for (const interrupt of ["pointercancel", "blur", "pagehide", "hidden", "rerender", "new-gesture", "capture-lost"]) {
+    for (const interrupt of ["pointercancel", "blur", "pagehide", "hidden", "card-removed", "new-gesture", "capture-lost"]) {
       await setup();
       const result = await page.evaluate(async ({ p, interrupt }) => {
         const source = document.querySelector('#battlefield [data-item-id="drag-source"]');
@@ -91,7 +97,8 @@ const { chromium } = require("playwright");
           Object.defineProperty(document, "hidden", { configurable: true, value: true });
           document.dispatchEvent(new Event("visibilitychange"));
           delete document.hidden;
-        } else if (interrupt === "rerender") {
+        } else if (interrupt === "card-removed") {
+          latestState.battlefield = [];
           renderBattlefield();
           await new Promise(queueMicrotask);
         } else if (interrupt === "new-gesture") {
@@ -128,6 +135,47 @@ const { chromium } = require("playwright");
     assert.equal(unrelatedPointer.sent.length, 1);
     assert.equal(unrelatedPointer.sent[0].toZone, "receptacle");
 
+    // Keep a held card attached to the pointer even if the opponent acts
+    // before the drag crosses its movement threshold.
+    await setup();
+    const heldId = await page.evaluate(() => {
+      const id = latestState.battlefield[0].cardId;
+      latestState.players.p1.zones.hand = { cards: [id], count: 1, owners: { [id]: "p1" }, entryVersions: { [id]: 1 } };
+      renderAll();
+      return id;
+    });
+    const hand = page.locator("#myHandTray [data-hand-card]");
+    await hand.hover();
+    const dest = await points();
+    await page.mouse.down();
+    await opponentUpdate();
+    await page.mouse.move(dest.tx - 80, dest.ty, { steps: 6 });
+    assert.equal(await count(), 1);
+    await opponentUpdate();
+    assert.equal(await count(), 1);
+    await page.mouse.move(dest.tx, dest.ty);
+    const ghost = await page.locator(".drag-ghost").boundingBox();
+    assert.ok(Math.abs(ghost.x + ghost.width / 2 - dest.tx) < 1);
+    await page.mouse.up();
+    assert.equal(await count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.__sent), [{
+      type: "move_card", fromOwnerId: "p1", fromZone: "hand", toOwnerId: "p2", toZone: "receptacle", cardId: heldId,
+    }]);
+
+    // The same printed card leaving and re-entering the hand is a new source.
+    await hand.hover();
+    await page.mouse.down();
+    await page.mouse.move(dest.tx, dest.ty, { steps: 6 });
+    assert.equal(await count(), 1);
+    await page.evaluate(id => {
+      const state = structuredClone(latestState);
+      state.players.p1.zones.hand.entryVersions[id]++;
+      handleServerMessage(state);
+    }, heldId);
+    assert.equal(await count(), 0);
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => window.__sent.length), 1);
+
     // Real touch input uses browser pointer capture, including a state redraw mid-gesture.
     const cdp = await page.context().newCDPSession(page);
     for (const redraw of [false, true]) {
@@ -137,12 +185,21 @@ const { chromium } = require("playwright");
       await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: touch.tx, y: touch.ty }] });
       assert.equal(await count(), 1);
       if (redraw) {
-        await page.evaluate(() => renderBattlefield());
-        assert.equal(await count(), 0);
+        await opponentUpdate();
+        assert.equal(await count(), 1);
+        // A changed source still needs the pointer-capture transfer path.
+        await page.evaluate(() => {
+          const state = structuredClone(latestState);
+          state.battlefield[0].rotation = 90;
+          handleServerMessage(state);
+        });
+        assert.equal(await count(), 1);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: touch.tx + 2, y: touch.ty }] });
       }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       assert.equal(await count(), 0);
-      assert.equal(await page.evaluate(() => window.__sent.length), redraw ? 0 : 1);
+      assert.equal(await page.evaluate(() => window.__sent.length), 1);
+      assert.equal(await page.evaluate(() => window.__sent[0].itemId), "drag-source");
     }
 
     // A detached parent panel used to leave its fixed hover clone behind too.
@@ -221,6 +278,9 @@ const { chromium } = require("playwright");
     await page.mouse.move(choice.x + choice.width / 2, choice.y + choice.height / 2); await page.mouse.down();
     await page.mouse.move(choice.x + choice.width + 20, choice.y + choice.height / 2);
     assert.equal(await page.locator(".ub-choice-ghost").count(), 1);
+    await opponentUpdate();
+    assert.equal(await page.locator(".ub-choice-ghost").count(), 1);
+    assert.equal(await page.locator("#battlefield .ub-choice-lifted").count(), 1);
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await page.mouse.up();
     assert.equal(await page.locator(".ub-choice-ghost, .ub-choice-lifted, .ub-drop-over").count(), 0);
@@ -241,6 +301,9 @@ const { chromium } = require("playwright");
     await page.mouse.move(support.x + support.width / 2, support.y + support.height / 2); await page.mouse.down();
     await page.mouse.move(support.x + support.width + 20, support.y + support.height / 2);
     assert.equal(await page.locator(".ub-support-drag").count(), 1);
+    await opponentUpdate();
+    assert.equal(await page.locator(".ub-support-drag").count(), 1);
+    assert.ok(await page.locator(".ub-support-drag").evaluate(el => el.style.translate));
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await page.mouse.up();
     assert.equal(await page.locator(".ub-support-drag, .ub-drop-ok, .ub-drop-hover").count(), 0);

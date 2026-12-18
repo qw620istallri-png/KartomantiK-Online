@@ -36,6 +36,7 @@ function startServer() {
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome", headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   try {
+    await page.addInitScript(() => localStorage.setItem("ko_language", "en"));
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
     await page.waitForFunction(() => typeof counterCircles === "function");
     const result = await page.evaluate(() => {
