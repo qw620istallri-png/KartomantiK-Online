@@ -85,6 +85,10 @@ class Session(
         self.code_judge = gen_code(8) if self.mode == "tournament" else None
         self.code_organizer = gen_code(10) if self.mode == "tournament" else None
         self.seat_claims = {0: None, 1: None}
+        self.workshop_creator = None
+        self.workshop_enabled = False
+        self.workshop_cards = {}
+        self.workshop_owners = {}
         self.solo_controller_id = None
         self.solo_player_ids = []
         self.tournament_policy = tournament_policy or {"bannedCardIds": [], "restrictedGroups": []}

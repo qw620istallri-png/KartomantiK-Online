@@ -17,6 +17,7 @@ async function loadCardDatabase() {
     }));
     const list = lists.flat();
     cardsById = new Map(list.map((c) => [c.id, c]));
+    catalogFaces.index(list);
     cardsByNumber = new Map(list.map((c) => [Number(c.collectionNumber), c]));
     try {
       const abilityResponse = await fetch(staticAsset("card-abilities.json"));
@@ -210,7 +211,7 @@ function importDeckPayload(deck, name, persist = true, confirmDeck = false) {
       ? { actingPlayerId: deckImportPlayerId }
       : {}),
   });
-  if (persist) saveDeckToLibrary(name || deck.name || "Deck", deck);
+  if (persist) try { saveDeckToLibrary(name || deck.name || "Deck", deck); } catch { showToast(t("importReadFailed"), true); }
   $("#sideboardPanel").classList.add("hidden");
   $("#importDeckText").value = "";
   $("#importSelectionStatus").textContent = confirmDeck ? t("deckValidationSent") : t("deckImported");
@@ -267,7 +268,7 @@ function renderSavedDecks() {
   $$("[data-import-saved]").forEach((btn) => {
     btn.onclick = () => {
       const entry = getDeckLibrary().find((e) => e.name === btn.dataset.importSaved);
-      if (entry) stageDeckImport(entry.deck, entry.name, true);
+      if (entry) try { stageDeckImport(entry.deck, entry.name, true); } catch (e) { showToast(e.message, true); renderImportPanelActions(); }
     };
   });
   $$("[data-forget-saved]").forEach((btn) => {
@@ -395,6 +396,8 @@ function openCurrentSideboard() {
 }
 
 function stageDeckImport(deck, name, persist = true) {
+  pendingDeckImport = null;
+  workshop.stage(deck);
   pendingDeckImport = splitDeckForEditor(deck, name, persist);
   const validation = deckImportValidation(pendingDeckImport);
   $("#importSelectionStatus").textContent = `${pendingDeckImport.name} · ${pendingDeckImport.mainIds.length} ${t("cards")} · ${pendingDeckImport.sideboardIds.length} ${t("sideboard")} · ${validation.message}`;
@@ -464,6 +467,7 @@ function deckImportPoints(cardIds) {
 
 function deckImportPointLimit(cardIds) {
   return 500 + cardIds.reduce((total, cardId) => {
+    if (cardsById.get(cardId)?.printData) return total;
     const match = /construction limit is increased by (\d+) points/i.exec(cardsById.get(cardId)?.effect || "");
     return total + (match ? Number(match[1]) : 0);
   }, 0);
@@ -472,6 +476,7 @@ function deckImportPointLimit(cardIds) {
 function deckImportValidation(pending = pendingDeckImport) {
   if (!pending) return { valid: false, message: t("deckMissing") };
   const errors = [];
+  if (pending.sourceDeck?.customCards && !latestState?.workshop?.enabled) errors.push(t("importReadFailed"));
   if (pending.mainIds.length !== 30) errors.push(rulesText("deckCountInvalid", { count: pending.mainIds.length }));
   const points = deckImportPoints(pending.mainIds);
   const pointLimit = deckImportPointLimit(pending.mainIds);
@@ -520,7 +525,7 @@ function sideboardCardMarkup(cardId, pool) {
   const moved = originalPool !== pool;
   const rarity = normalizeRarity(pendingDeckImport.sourceDeck?.cardRarities?.[cardId]);
   return `<button type="button" class="sideboard-card${moved ? " pending-move" : ""}" data-sideboard-card="${esc(cardId)}" data-sideboard-pool="${pool}">
-    <span class="sideboard-card-art${rarityClassAttr(rarity)}" style="${rarityCosmosStyle(cardId)}">${raritySurfaceMarkup(rarity, `<img src="${esc(cardImage(cardId))}" alt="${esc(cardName(cardId))}">`)}</span>
+    <span class="sideboard-card-art${rarityClassAttr(rarity)}" style="${rarityCosmosStyle(cardId)}">${raritySurfaceMarkup(rarity, `<img src="${esc(cardImage(cardId, "thumb"))}" alt="${esc(cardName(cardId))}">`)}</span>
     <strong>${esc(cardName(cardId))}</strong><small>${Number(card?.points) || 0} ${esc(t("points"))}${moved ? ` · ${esc(t("pendingMove"))}` : ""}</small>
   </button>`;
 }

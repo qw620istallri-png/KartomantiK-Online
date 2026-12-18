@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import mimetypes
+import workshop
 import os
 import random
 import re
@@ -43,7 +44,7 @@ WS_TRAFFIC = TrafficMetrics(log)
 PUBLIC_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "public"))
 HAND_LIMIT = 7
 TEMPERAMENTS = {"capricious", "choleric", "hollow", "melancholic", "phlegmatic", "transcendent", "vitreous"}
-RARITIES = {"foil", "silver", "gold", "desert", "galaxy", "void", "common-glitter", "foil-glitter", "silver-glitter", "gold-glitter", "desert-glitter"}
+RARITIES = {"foil", "silver", "gold", "desert", "galaxy", "void", "zen", "common-glitter", "foil-glitter", "silver-glitter", "gold-glitter", "desert-glitter"}
 VERSIONED_CACHE = "public, max-age=31536000, immutable"
 STATIC_CACHE = "public, max-age=86400, stale-while-revalidate=604800"
 STATIC_CACHE_EXTENSIONS = {".avif", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".ttf", ".webp", ".woff", ".woff2"}
@@ -872,7 +873,18 @@ async def broadcast_state(session, *, force_ws=None):
         if info["session"] is not session:
             continue
         view_scope = (info["playerId"], info.get("role", "player"))
-        payload = session.serialize_for(info["playerId"], info.get("role", "player"))
+        # Unreleased cards in test rooms are shown to spectators only on public reveal.
+        public_view = info.get("role") == "observer" and getattr(session, "workshop_enabled", False)
+        payload = session.serialize_for(None if public_view else info["playerId"],
+                                        "spectator" if public_view else info.get("role", "player"))
+        if info.get("supports_workshop"):
+            payload["workshop"] = {
+                "enabled": session.workshop_enabled,
+                "available": workshop.eligible(session),
+                "canToggle": workshop.eligible(session) and info.get("role") == "player"
+                    and session.workshop_creator == (session.solo_controller_id or info["playerId"]),
+                "locked": bool(session.workshop_cards),
+            }
         payload["observerCount"] = sum(role_counts.values())
         payload["roleCounts"] = role_counts
         payload["roleParticipants"] = role_participants if info.get("role") in {"organizer", "judge"} else {}
@@ -883,6 +895,13 @@ async def broadcast_state(session, *, force_ws=None):
                 if (connections.get(ws) is not info or info["session"] is not session
                         or (info["playerId"], info.get("role", "player")) != view_scope):
                     continue
+                if info.get("supports_workshop") and session.workshop_enabled:
+                    sent = info.setdefault("_knownWorkshop", set())
+                    fresh = {key: session.workshop_cards[key] for key in workshop.visible(payload)
+                             if key in session.workshop_cards and key not in sent}
+                    if fresh:
+                        await ws.send(encode_message({"type": "workshop_cards", "cards": fresh}))
+                        sent.update(fresh)
                 wire, snapshot, revision, kind, baseline_bytes = stream.prepare(payload, force_full=ws is force_ws)
                 if wire is not None:
                     await ws.send(wire)
@@ -1290,6 +1309,20 @@ async def handle_message(ws, info, data):
         if msg_type not in pending_choice_messages:
             return await send_error(ws, "Complete the required card choice before playing.")
 
+    if msg_type == "set_workshop":
+        if (is_observer or not workshop.eligible(session) or
+                session.workshop_creator != (session.solo_controller_id or actor_id)):
+            return await send_error(ws, "Only the creator of a manual table can enable custom cards.")
+        if session.workshop_cards or type(data.get("enabled")) is not bool:
+            return await send_error(ws, "Custom card mode is locked for this table.")
+        if data["enabled"] and any(peer["session"] is session and not peer.get("supports_workshop")
+                                   for peer in connections.values()):
+            return await send_error(ws, "All participants must reload KartomantiK Online before enabling custom cards.", code="workshop_update")
+        session.workshop_enabled = data["enabled"]
+        session.touch()
+        await broadcast_state(session)
+        return False
+
     if msg_type == "import_deck":
         if is_observer:
             return await send_error(ws, "Observers cannot import a deck.")
@@ -1302,12 +1335,15 @@ async def handle_message(ws, info, data):
         confirmed_ids = session.rules_engine.get("deckConfirmedPlayerIds", [])
         if session.rules_engine["enabled"] and len(session.players) >= 2 and all(pid in confirmed_ids for pid in session.players):
             return await send_error(ws, "Decks are locked after both players validate.")
-        deck_json = data.get("deck") or {}
+        try:
+            deck_json, new_cards = workshop.prepare(session, actor_id, data.get("deck") or {}, CARD_POINTS)
+        except (ValueError, TypeError) as exc:
+            return await send_error(ws, str(exc))
         card_ids, sideboard_ids = extract_deck_card_pools(deck_json)
         should_validate = session.mode == "tournament" or session.ban_list_enabled or bool(data.get("confirmDeck"))
         if should_validate:
             validation_error = validate_tournament_deck(
-                card_ids, sideboard_ids, CARD_POINTS,
+                card_ids, sideboard_ids, session.card_points | {key: value["points"] for key, value in new_cards.items()},
                 session.tournament_policy if session.ban_list_enabled else None,
                 CARD_LABELS,
                 limit_bonus=sum(
@@ -1317,6 +1353,7 @@ async def handle_message(ws, info, data):
             )
             if validation_error:
                 return await send_error(ws, validation_error)
+        workshop.register(session, actor_id, new_cards)
         card_rarities = extract_deck_card_rarities(deck_json, card_ids + sideboard_ids)
         reset_own_board = bool(data.get("resetOwnBoard"))
         random.shuffle(card_ids)
@@ -2716,6 +2753,8 @@ async def handle_message(ws, info, data):
         if session.mode == "tournament" and role not in {"organizer", "judge"} and session.status != "ended":
             return await send_error(ws, "The full tournament log is restricted to organizers and judges during the match.")
         log_role = "judge" if session.mode == "tournament" and session.status == "ended" and role == "player" else role
+        if session.workshop_enabled and log_role == "observer":
+            log_role, actor_id = "spectator", None
         await send_to(ws, session.serialize_log(log_role, actor_id))
 
     else:
@@ -2800,7 +2839,12 @@ async def handle_join(ws, data):
         if session is None:
             return await send_error(ws, "No session found for that code.", code="session_not_found")
 
+    supports_workshop = type(data.get("workshopVersion")) is int and data["workshopVersion"] == 1
+    if session.workshop_enabled and not supports_workshop:
+        return await send_error(ws, "This table uses custom cards. Reload KartomantiK Online to join.", code="workshop_update")
     is_observer = role != "player"
+    if (data.get("createNew") or data.get("createSolo")) and workshop.eligible(session) and session.workshop_creator is None:
+        session.workshop_creator = client_id
     controlled_player_ids = None
     if is_observer:
         player_id = client_id
@@ -2838,6 +2882,7 @@ async def handle_join(ws, data):
         "role": role,
         "isObserver": is_observer,
         "controlledPlayerIds": controlled_player_ids or [player_id],
+        "supports_workshop": supports_workshop,
         "_state_stream": StateStream(delta_enabled, previous_stream.lock if previous_stream else None),
     }
     session.add_log(player_id, "role_joined", {"role": role, "seat": seat}, actor_name=name)

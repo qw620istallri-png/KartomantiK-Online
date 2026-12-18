@@ -1,0 +1,16 @@
+@font-face{font-family:Titre;src:url(workshop/Atelier-Essai.otf)}
+@font-face{font-family:Bricolage;src:url(workshop/bricolage-grotesque-latin.woff2);font-weight:200 800}
+.workshop-input{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
+#workshopFile[hidden]{display:none}
+#workshopState{color:var(--muted);font-size:13px}
+#workshopState.enabled{color:#8fddb7}
+#workshopToggle{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#workshopToggle:after{content:'';flex:none;width:29px;height:16px;border-radius:20px;background:radial-gradient(circle at 8px 8px,#eee 5px,transparent 6px),#666}
+#workshopToggle[aria-pressed=true]:after{background:radial-gradient(circle at 21px 8px,#10201c 5px,transparent 6px),#8fddb7}
+#workshopToggle.hidden{display:none!important}
+#workshopToggle:disabled{opacity:.85}
+.game-more-popover{max-height:85dvh;overflow-y:auto}
+#inspectEffect .wk-symbol{display:inline-block;width:1.16em;height:1.16em;vertical-align:-.22em;object-fit:contain}
+#workshopGuide{justify-self:center;display:block;margin:4px auto;padding:3px 6px;min-height:28px;background:transparent;color:var(--gold-pale);text-decoration:underline;text-underline-offset:4px;border:none;font:inherit;font-size:14px}
+#workshopGuide[hidden]{display:none}
+#workshopGuide:hover{color:var(--gold)}

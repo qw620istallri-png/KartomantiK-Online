@@ -444,9 +444,9 @@ function cardName(cardId) {
   return card ? cardField(card, "name") : cardId || "Unknown card";
 }
 
-function cardImage(cardId) {
+function cardImage(cardId, size = "full") {
   const card = cardsById.get(cardId);
-  return card?.image || MISSING_CARD_IMAGE;
+  return card?.printData ? workshop.imageFor(card) : catalogFaces.image(card, size);
 }
 
 // Card art comes over the network: until a face has loaded the card shows its
@@ -458,7 +458,7 @@ function isCardArt(src) {
   if (!cardArtUrls || cardArtUrls.size < cardsById.size) {
     cardArtUrls = new Set([...cardsById.values()].map((card) => card.image && new URL(card.image, location.href).href).filter(Boolean));
   }
-  return cardArtUrls.has(src);
+  return catalogFaces.contains(src) || cardArtUrls.has(src);
 }
 function watchCardImage(img) {
   const src = img.currentSrc || img.src;
@@ -478,16 +478,22 @@ function watchCardImage(img) {
 }
 const preloadedCardImages = new Set();
 function preloadCardImages(cardIds) {
-  const queue = [...new Set(cardIds)].map((cardId) => cardsById.get(cardId)?.image).filter((src) => src && !preloadedCardImages.has(src));
+  const lang = currentLanguage;
+  const queue = [...new Set(cardIds)].map(id => cardsById.get(id)).filter(c => c && !c.printData).map(card => catalogFaces.image(card)).filter((src) => src && !preloadedCardImages.has(src));
   if (!queue.length) return;
   queue.forEach((src) => preloadedCardImages.add(src));
   const idle = window.requestIdleCallback || ((callback) => window.setTimeout(callback, 120));
   const step = () => {
+    if (lang !== currentLanguage) {
+      queue.forEach(src => preloadedCardImages.delete(src));
+      return;
+    }
     queue.splice(0, 4).forEach((src) => {
       const img = new Image();
       img.decoding = "async";
       img.fetchPriority = "low";
       img.onload = () => loadedCardImages.add(img.src);
+      img.onerror = () => preloadedCardImages.delete(src);
       img.src = src;
     });
     if (queue.length) idle(step);

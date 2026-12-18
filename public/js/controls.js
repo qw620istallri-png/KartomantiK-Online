@@ -35,6 +35,7 @@ function openImportDeckPanel() {
 }
 
 function initImportPanel() {
+  workshop.init();
   $("#importDeckBtn").onclick = openImportDeckPanel;
   $("#importCancelBtn").onclick = () => {
     $("#importPanel").classList.add("hidden");
@@ -90,7 +91,7 @@ function initImportPanel() {
     else apply();
   };
   $("#importConfirmBtn").onclick = async () => {
-    if (!pendingDeckImport && $("#importDeckText").value.trim()) await ensurePendingDeckImport();
+    if (!pendingDeckImport && $("#importDeckText").value.trim() && !(await ensurePendingDeckImport())) return;
     if (!pendingDeckImport) {
       const current = currentDeckForSideboard();
       if (current) pendingDeckImport = splitDeckForEditor(current, current.name || t("currentDeck"), false);
@@ -447,7 +448,7 @@ function showInspect(cardId, hidden, options = {}) {
   art.setAttribute("style", rarityCosmosStyle(cardId || ""));
   art.innerHTML = raritySurfaceMarkup(
     rarity,
-    `<img id="inspectImg" src="${hidden || !card ? "" : esc(card.image || "")}" alt="${hidden || !card ? "" : esc(cardField(card, "name"))}">`
+    `<img id="inspectImg" src="${hidden || !card ? "" : esc(cardImage(cardId))}" alt="${hidden || !card ? "" : esc(cardField(card, "name"))}">`
   );
   bindRarityPointer(art, false);
   if (!hidden && card) {
@@ -468,9 +469,10 @@ function showInspect(cardId, hidden, options = {}) {
       cardField(card, "typeLabel") || card.type,
       cardField(card, "subType"),
       cardField(card, "color"),
-      `${t("automationCoverage")}: ${t(`automationStatus_${coverage.status}`)}`,
+      card.printData ? card.collectorCode : `${t("automationCoverage")}: ${t(`automationStatus_${coverage.status}`)}`,
     ].filter(Boolean).join(" · ");
     $("#inspectEffect").textContent = cardField(card, "effect");
+    if (card.printData) workshop.inspect(card, $("#inspectEffect"));
   }
   renderInspectAttached(hidden ? null : cardId, options.boardItemId);
   renderInspectHistory();
@@ -542,7 +544,7 @@ function cycleInspectBoard(delta) {
 
 function renderInspectHistory() {
   $("#inspectHistory").innerHTML = inspectHistory
-    .map((cid) => `<button class="inspect-history-card${cid === inspectCurrentId ? " is-current" : ""}" data-inspect-history="${esc(cid)}" title="${esc(cardName(cid))}"><img src="${esc(cardImage(cid))}" alt=""></button>`)
+    .map((cid) => `<button class="inspect-history-card${cid === inspectCurrentId ? " is-current" : ""}" data-inspect-history="${esc(cid)}" title="${esc(cardName(cid))}"><img src="${esc(cardImage(cid, "thumb"))}" alt=""></button>`)
     .join("");
   $$("#inspectHistory [data-inspect-history]").forEach((btn) => {
     btn.onclick = () => showInspect(btn.dataset.inspectHistory);

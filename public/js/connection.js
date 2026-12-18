@@ -13,6 +13,7 @@ function updateLanguageButtons() {
 
 function setInterfaceLanguage(nextLanguage) {
   currentLanguage = KO_LANGUAGES.includes(nextLanguage) ? nextLanguage : "en";
+  workshop.controls();
   localStorage.setItem(KO_LANGUAGE_KEY, currentLanguage);
   document.documentElement.lang = currentLanguage;
   paintStaticText();
@@ -27,7 +28,11 @@ function setInterfaceLanguage(nextLanguage) {
   renderStarterDecks();
   renderSavedDecks();
   renderAll();
-  if (!$("#inspectPanel").classList.contains("hidden") && inspectHistory[0]) showInspect(inspectHistory[0]);
+  catalogFaces.refresh();
+  if (latestState) preloadCardImages(stateCardIds(latestState));
+  if (!$("#inspectPanel").classList.contains("hidden") && inspectCurrentId) {
+    showInspect(inspectCurrentId, false, {keepOrder:true, boardItemId:inspectBoardItemId});
+  }
 }
 
 function initLanguageSwitch() {
@@ -498,7 +503,7 @@ function connectAndJoin(joinPayload) {
   socket.onopen = () => {
     if (ws !== socket) return;
     socket.send(JSON.stringify({
-      type: "join", stateDeltaVersion: 1,
+      type: "join", stateDeltaVersion: 1, workshopVersion: 1,
       createNew, createSolo, createTournament,
       rulesBeta, banListEnabled, deckPolicy: joinPayload.deckPolicy,
       code: joinedCode, name: joinedName,
@@ -653,7 +658,9 @@ function leaveSession() {
 // ---------------------------------------------------------------- server messages
 
 function handleServerMessage(msg) {
+  if (msg.type === "workshop_cards") { workshop.register(msg.cards); return; }
   if (msg.type === "joined") {
+    workshop.clear();
     myPlayerId = msg.playerId;
     soloPrimaryPlayerId = msg.solo ? msg.playerId : null;
     soloControlledPlayerIds = msg.solo
@@ -707,6 +714,7 @@ function handleServerMessage(msg) {
     const rulesVfxBatch = prepareRulesVfxBatch(msg);
     window.KKOAudio?.observeState(latestState, msg, myPlayerId);
     latestState = msg;
+    workshop.controls();
     preloadCardImages(stateCardIds(msg));
     if (connectionMode === "tournament" && connectionRole === "player") {
       const status = msg.tournament?.status;

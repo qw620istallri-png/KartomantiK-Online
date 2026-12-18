@@ -3763,7 +3763,7 @@
   });
   wrap("paintStaticText", (original) => function uiBetaPaintStaticText(...args) {
     const result = original.apply(this, args);
-    localizeToggles();
+    localizeTable();
     return result;
   });
 
