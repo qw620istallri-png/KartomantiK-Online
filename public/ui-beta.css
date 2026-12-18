@@ -294,11 +294,11 @@
 .ub-compact-card-face-will { --tf: var(--ub-crop-w-tf, 0); --tt: var(--ub-crop-w-tt, 66.2); --bf: var(--ub-crop-w-bf, 92.1); --bt: var(--ub-crop-w-bt, 100); }
 :is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-card-face { position: relative; isolation: isolate; container-type: inline-size; overflow: hidden; background: var(--carbon, #171714); }
 :is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop { position: absolute; left: 0; z-index: 0; display: block; width: 100%; overflow: hidden; }
-:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-top { top: 0; z-index: 1; height: calc((var(--tt) - var(--tf)) * 1.4cqw + 1px); }
-:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-bottom { bottom: 0; height: calc((var(--bt) - var(--bf)) * 1.4cqw); }
-:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop img { position: absolute; left: 0; bottom: auto; display: block; width: 100%; max-width: none; height: 140cqw; object-fit: fill; }
-:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-top img { top: calc(var(--tf) * -1.4cqw); }
-:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-bottom img { top: calc(var(--bf) * -1.4cqw); }
+:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-top { top: 0; z-index: 1; height: calc((var(--tt) - var(--tf)) * var(--ub-print-unit, 1.4cqw) + 1px); }
+:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-bottom { bottom: 0; height: calc((var(--bt) - var(--bf)) * var(--ub-print-unit, 1.4cqw)); }
+:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop img { position: absolute; left: 0; bottom: auto; display: block; width: 100%; max-width: none; height: calc(100 * var(--ub-print-unit, 1.4cqw)); object-fit: fill; }
+:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-top img { top: calc(var(--tf) * -1 * var(--ub-print-unit, 1.4cqw)); }
+:is(#gameScreen.ui-beta.ub-compact-cards, .rules-vfx-hold.ub-compact-hold, .ub-crop-tuner) .ub-compact-crop-bottom img { top: calc(var(--bf) * -1 * var(--ub-print-unit, 1.4cqw)); }
 #gameScreen.ui-beta.ub-compact-cards .rarity-desert-surface > .ub-compact-crop { z-index: 0; }
 
 /* The rarity textures remain untouched. Only full-card-sized outer glows are
@@ -710,7 +710,7 @@ button.ub-chip:hover { background: rgba(var(--ub-hi), .12); }
 #gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-main { display: flex; flex-direction: column; }
 #gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-main > :first-child { margin-top: auto; }
 #gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-main > :last-child { margin-bottom: auto; }
-#gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-img { width: min(100%, calc((100vh - 330px) * .714)); margin: 0 auto 12px; }
+#gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-img { aspect-ratio: 5 / 7; background: url("card-back.webp") center / cover no-repeat; width: min(100%, calc((100vh - 330px) * .714)); margin: 0 auto 12px; }
 #gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-text h2 { font-size: 18px; color: #f0d98f; border-bottom: 1px solid #d3a94247; }
 #gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-text .meta { color: #a9b2c6; font-size: 12px; }
 #gameScreen.ui-beta:not(.hidden) ~ #inspectPanel .inspect-text .effect { font-size: 13px; }
@@ -964,9 +964,9 @@ body:has(#gameScreen.ui-beta:not(.hidden)) { overscroll-behavior: none; }
 #gameScreen.ui-beta.ub-phone .ub-chip { transform: scale(.85); transform-origin: right center; }
 /* my piles: a 2 x 2 grid of small tiles */
 #gameScreen.ui-beta.ub-phone .ub-piles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-#gameScreen.ui-beta.ub-phone .ub-piles .field-pile .pile-trigger { min-height: 0; height: 30px; padding: 2px 6px; }
-#gameScreen.ui-beta.ub-phone .ub-piles .field-pile .pile-card { width: 26px; height: 22px; }
-#gameScreen.ui-beta.ub-phone .ub-piles .field-pile .pile-count { font-size: 14px; }
+#gameScreen.ui-beta.ub-phone .ub-piles .field-pile .pile-trigger { min-height: 0; height: 30px; padding: 2px 3px; gap: 2px; grid-template-columns: minmax(0, 1fr) 0 auto; }
+#gameScreen.ui-beta.ub-phone .ub-piles .field-pile .pile-card { width: min(100%, 28px); height: 22px; }
+#gameScreen.ui-beta.ub-phone .ub-piles .field-pile[data-zone] .pile-count { font-size: 13px; }
 #gameScreen.ui-beta.ub-phone .ub-col.left { overflow: hidden; }
 #gameScreen.ui-beta.ub-phone .ub-col.left > .ub-chat-slot { flex: 1 1 auto; height: auto; min-height: 0; }
 #gameScreen.ui-beta.ub-phone .ub-chat header { padding: 2px 4px; }
@@ -988,7 +988,7 @@ body:has(#gameScreen.ui-beta:not(.hidden)) { overscroll-behavior: none; }
 #gameScreen.ui-beta.ub-phone .ub-phase .phase-tracker { padding: 6px 6px; gap: 4px; }
 #gameScreen.ui-beta.ub-phone .ub-phase .phase-orb { height: 24px; }
 #gameScreen.ui-beta.ub-phone .ub-phase .phase-orb svg { width: 14px; height: 14px; }
-#gameScreen.ui-beta.ub-phone .ub-phase .phase-current-label strong { font-size: 12px; }
+#gameScreen.ui-beta.ub-phone .ub-phase .phase-current-label strong { font-size: clamp(10px, 1.45vw, 12px); }
 #gameScreen.ui-beta.ub-phone .ub-phase .phase-current-label span { font-size: 10px; line-height: 1.2; }
 #gameScreen.ui-beta.ub-phone .ub-phase .rules-priority { font-size: 10px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 #gameScreen.ui-beta.ub-phone .ub-phase .phase-pass-button { min-height: 0; padding: 6px 8px; font-size: 13px; }
@@ -1367,6 +1367,12 @@ body.ub-hand-drawing #gameScreen.ui-beta #myHandTray { pointer-events: none; }
 #gameScreen.ui-beta .ub-autoskip[hidden] { display: none; }
 #gameScreen.ui-beta .ub-autoskip.on { color: #17120a; background: var(--ub-gold); border-color: var(--ub-gold); }
 
+#gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-response-slot::before {
+  content: ""; width: 14px; height: 14px;
+  background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat,
+    linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+}
+
 /* the Stack, enlarged on a click: a window over the table */
 #gameScreen.ui-beta .ub-stack header { cursor: pointer; }
 #gameScreen.ui-beta .ub-stack-backdrop { position: fixed; inset: 0; z-index: 630; background: rgba(0, 0, 0, .55); }
@@ -1376,7 +1382,40 @@ body.ub-hand-drawing #gameScreen.ui-beta #myHandTray { pointer-events: none; }
 #gameScreen.ui-beta .ub-stack.ub-expanded header b { font-size: 20px; }
 #gameScreen.ui-beta .ub-stack.ub-expanded .ub-stack-body { padding: 8px 12px; font-size: 15px; }
 #gameScreen.ui-beta .ub-stack.ub-expanded .ub-stack-empty { font-size: 15px; }
+/* The fixed board and hand are siblings. Raise the board itself above
+   the hand while the Stack is open, keeping Inspect and choices above it. */
+#gameScreen.ui-beta .board-field-wrap:has(.ub-stack.ub-expanded) { z-index: 46; }
 #gameScreen.ui-beta .ub-col:has(> .ub-stack.ub-expanded) { z-index: 650; }
+#gameScreen.ui-beta .ub-stack header { align-items: center; }
+#gameScreen.ui-beta .ub-stack header::after {
+  content: ""; width: 7px; height: 7px; margin: 0 2px 3px 4px;
+  border: solid var(--ub-gold-pale); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+#gameScreen.ui-beta .ub-stack.ub-expanded header::after {
+  width: 16px; height: 16px; margin: 0;
+  border: 0; background: linear-gradient(var(--ub-gold-pale) 0 0) center / 100% 2px no-repeat,
+    linear-gradient(var(--ub-gold-pale) 0 0) center / 2px 100% no-repeat;
+}
+#gameScreen.ui-beta .ub-stack .rules-stack-main { white-space: normal; overflow-wrap: anywhere; }
+#gameScreen.ui-beta .ub-stack .rules-stack-detail { overflow-wrap: anywhere; color: var(--ub-muted); }
+#gameScreen.ui-beta .ub-stack .rules-stack-list li:not(.rules-stack-response-slot) {
+  border-left: 0; background: color-mix(in srgb, var(--stack-player-color) 10%, rgb(var(--ub-pn2)));
+  color: var(--ub-ink);
+}
+#gameScreen.ui-beta .ub-stack [data-stack-payment] {
+  display: block; min-height: 36px; max-width: 100%; margin-top: 6px; padding: 6px 9px;
+  border: 1px solid var(--ub-gold); border-radius: 7px; background: rgba(var(--ub-gd), .13);
+  color: var(--ub-gold-pale); font-size: 13px; line-height: 1.3; white-space: normal; cursor: pointer;
+}
+#gameScreen.ui-beta .ub-stack [data-stack-payment]:is(:hover, :focus-visible) {
+  background: var(--ub-gold); color: #17120a;
+}
+#gameScreen.ui-beta .ub-stack :is(header, button):focus-visible {
+  outline: 2px solid var(--ub-gold-pale); outline-offset: -3px;
+}
+#gameScreen.ui-beta .hand-tray .hand-card:focus-visible {
+  z-index: 80; outline: 3px solid var(--ub-gold-pale); outline-offset: 2px;
+}
 #gameScreen.ui-beta .ub-stack.ub-expanded .ub-mstack .bf-card.ub-mstack-card { zoom: .9; }
 #gameScreen.ui-beta.ub-phone .ub-stack.ub-expanded .ub-mstack .bf-card.ub-mstack-card { zoom: .7; }
 
@@ -1453,8 +1492,8 @@ body.flow-uses-hand #gameScreen.ui-beta.ub-phone .rules-board-flow.is-centered .
 #gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-list { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; padding: 2px 0 4px; }
 #gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-list li { flex: none; display: block; width: 40px; max-width: none; padding: 0; border: 0; border-bottom: 3px solid var(--stack-player-color, var(--ub-gold)); border-radius: 4px; background: none; }
 #gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-list li :is(.rules-stack-copy, .rules-stack-resolve-state, .rules-stack-payment-state) { display: none; }
-#gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-card { width: 40px; height: 56px; margin: 0; }
-#gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-list li.rules-stack-response-slot { width: 40px; height: 56px; box-sizing: border-box; border: 1px dashed currentColor; border-radius: 4px; }
+#gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-card { min-width: 0; width: 40px; height: 56px; margin: 0; }
+#gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-list li.rules-stack-response-slot { display: grid; grid-template-columns: 1fr; place-items: center; color: var(--ub-gold-pale); width: 40px; height: 56px; box-sizing: border-box; border: 1px dashed currentColor; border-radius: 4px; }
 #gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .rules-stack-list li.rules-stack-response-slot > * { display: none; }
 #gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .ub-mstack { gap: 4px; padding: 4px; }
 #gameScreen.ui-beta.ub-phone .ub-stack:not(.ub-expanded) .ub-mstack .bf-card.ub-mstack-card { zoom: .27; }

@@ -109,6 +109,12 @@ const mime = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'applicati
       // Grimoire, exact and multiple selections: a tap picks the card (a second tap puts it back),
       // a drop onto the effect bar picks it too, and nothing leaves before Validate.
       const picked = () => page.evaluate(() => rulesHandDropSelected(rulesHandDropChoice()).length);
+      if (touch) {
+        // Reproduce a browser that delivers pointerup but no synthetic click.
+        await page.evaluate(() => window.addEventListener("click", event => {
+          if (event.target.closest("[data-hand-card]")) event.stopImmediatePropagation();
+        }, { capture: true, once: true }));
+      }
       await tap(2);
       assert.equal(await page.evaluate(() => __sent.length), 0);
       assert.equal(await page.locator('#inspectPanel').evaluate(el => el.classList.contains('hidden')), true);

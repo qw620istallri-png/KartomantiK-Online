@@ -1387,7 +1387,7 @@ Object.assign(ui.fr, {
   rulesStackTitle: "Stack",
   rulesStackTop: "Suivante",
   rulesStackEmpty: "La Stack est vide.",
-  rulesStackRespondSlot: "Ajouter une réponse à la Stack",
+  rulesStackRespondSlot: "Ajouter une réponse à la Pile",
   rulesStackRespondBeforeResolve: "Répondre avant la résolution",
   rulesStackResponseSlotHint: "Jouez une carte surlignée ou activez un effet légal.",
   rulesStackResolveOnPass: "Votre passage résout cette action",

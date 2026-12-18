@@ -308,8 +308,8 @@ function rulesActionDetails(action) {
   return details.join(" · ");
 }
 
-function wireRulesStackCardRefs() {
-  $$("#rulesStackPanel [data-rules-card]").forEach((element) => {
+function wireRulesStackCardRefs(row) {
+  row.querySelectorAll("[data-rules-card]").forEach((element) => {
     const cardId = element.dataset.rulesCard;
     element.onmouseenter = () => showCardPreview(cardId, element);
     element.onmouseleave = hideCardPreview;
@@ -317,12 +317,99 @@ function wireRulesStackCardRefs() {
   });
 }
 
+// Position and priority badges can change without invalidating the card,
+// targets or controls. Preserve classes installed by the targeting flow.
+function renderStackRows(stack, myPriority, resolutionArmed, pendingChoice) {
+  const list = $("#rulesStackList");
+  const rows = new Map([...list.querySelectorAll("[data-stack-action-id]")]
+    .map(row => [row.dataset.stackActionId, row]));
+  const ordered = [];
+  let slot = list.querySelector(".rules-stack-response-slot");
+  if (myPriority) {
+    if (!slot) {
+      slot = document.createElement("li");
+      slot.className = "rules-stack-response-slot";
+    }
+    const label = t(resolutionArmed ? "rulesStackRespondBeforeResolve" : "rulesStackRespondSlot");
+    slot.classList.toggle("before-resolution", resolutionArmed);
+    if (updateMarkup(slot, `<strong>${esc(label)}</strong><small>${esc(t("rulesStackResponseSlotHint"))}</small>`)) {
+      slot.setAttribute("aria-label", label);
+    }
+    ordered.push(slot);
+  } else slot?.remove();
+
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const action = stack[i];
+    const id = String(action.id);
+    const row = rows.get(id) || document.createElement("li");
+    rows.delete(id);
+    if (!row.hasAttribute("data-stack-action-id")) row.dataset.stackActionId = id;
+    const top = i === stack.length - 1;
+    const controller = rulesPlayerName(action.controllerId);
+    const label = rulesActionDisplayLabel(action);
+    const cardId = action.source?.cardId;
+    const source = cardId
+      ? `<button type="button" class="rules-stack-card" data-rules-card="${esc(cardId)}" aria-label="${esc(cardName(cardId))}" title="${esc(cardName(cardId))}"><img src="${esc(cardImage(cardId))}" alt=""></button>`
+      : "";
+    const details = rulesActionDetails(action);
+    const html = `${source}<div class="rules-stack-copy"><div class="rules-stack-main"><span class="rules-stack-index"></span><strong>${esc(label)}</strong><small>${esc(controller)}</small></div>${details ? `<div class="rules-stack-detail">${details}</div>` : ""}</div>`;
+    if (updateMarkup(row, html)) {
+      row.title = `${controller} — ${label}`;
+      wireRulesStackCardRefs(row);
+    }
+    row.style.setProperty("--stack-player-color", playerColor(action.controllerId));
+    const number = row.querySelector(".rules-stack-index");
+    const level = top ? t("rulesStackTop") : `#${i + 1}`;
+    if (number.textContent !== level) number.textContent = level;
+    const copy = row.querySelector(".rules-stack-copy");
+    const awaiting = pendingChoice?.kind === "stack_counter_payment" && pendingChoice.targetActionId === action.id;
+    row.classList.toggle("rules-counter-payment-target", awaiting);
+    const resolves = top && myPriority && resolutionArmed;
+    row.classList.toggle("will-resolve", resolves);
+    stackBadge(copy, "rules-stack-payment-state", awaiting && t("rulesStackPaymentPending"));
+    stackBadge(row, "rules-stack-resolve-state", resolves && t("rulesStackResolveOnPass"));
+
+    const payment = row.querySelector("[data-stack-payment]");
+    if (action.neutralizePayment && myPriority && !pendingChoice && !isObserver) {
+      if (!payment) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.dataset.stackPayment = id;
+        button.textContent = t("rulesPayToNeutralize");
+        button.onclick = () => {
+          if (button.isConnected) send({ type: "request_rules_stack_payment", actionId: id });
+        };
+        (copy.querySelector(".rules-stack-detail") || copy).append(button);
+      } else if (payment.textContent !== t("rulesPayToNeutralize")) payment.textContent = t("rulesPayToNeutralize");
+    } else payment?.remove();
+    ordered.push(row);
+  }
+  rows.forEach(row => row.remove());
+  orderBoardNodes(list, ordered);
+}
+
+function stackBadge(parent, className, label) {
+  let badge = parent.querySelector("." + className);
+  if (!label) return badge?.remove();
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.className = className;
+    parent.insertBefore(badge, parent.querySelector(":scope > .rules-stack-detail"));
+  }
+  if (badge.textContent !== label) badge.textContent = label;
+}
+
 function renderRulesStack() {
   const panel = $("#rulesStackPanel");
   const rules = latestState?.rulesEngine;
   const visible = Boolean(rules?.enabled);
   panel.classList.toggle("hidden", !visible);
-  if (!visible) return;
+  if (!visible) {
+    const list = $("#rulesStackList");
+    if (list.childElementCount) list.replaceChildren();
+    return;
+  }
 
   const readyIds = new Set(rules.readyPlayerIds || []);
   const pregameActive = latestState?.phaseTracker?.turn === 1
@@ -395,34 +482,7 @@ function renderRulesStack() {
   stackTitle.textContent = `${t("rulesStackTitle")} · ${stack.length}`;
   $("#rulesStackBody").classList.toggle("hidden", stack.length === 0);
   panel.classList.toggle("has-actions", stack.length > 0);
-  const responseSlot = myPriority
-    ? `<li class="rules-stack-response-slot ${resolutionArmed ? "before-resolution" : ""}" aria-label="${esc(t(resolutionArmed ? "rulesStackRespondBeforeResolve" : "rulesStackRespondSlot"))}">
-        <strong>${esc(t(resolutionArmed ? "rulesStackRespondBeforeResolve" : "rulesStackRespondSlot"))}</strong>
-        <small>${esc(t("rulesStackResponseSlotHint"))}</small>
-      </li>`
-    : "";
-  const stackActions = [...stack].reverse().map((action, index) => {
-        const level = stack.length - index;
-        const controller = rulesPlayerName(action.controllerId);
-        let details = rulesActionDetails(action);
-        const displayLabel = rulesActionDisplayLabel(action);
-        const sourceCardId = action.source?.cardId;
-        const paymentButton = action.neutralizePayment && myPriority && !pendingChoice && !isObserver
-          ? `<button type="button" class="secondary" data-stack-payment="${esc(action.id)}">${esc(t("rulesPayToNeutralize"))}</button>` : "";
-        details += paymentButton;
-        const sourceCard = sourceCardId
-          ? `<button type="button" class="rules-stack-card" data-rules-card="${esc(sourceCardId)}" aria-label="${esc(cardName(sourceCardId))}" title="${esc(cardName(sourceCardId))}"><img src="${esc(cardImage(sourceCardId))}" alt=""></button>`
-          : "";
-        const awaitingPayment = rules.pendingChoice?.kind === "stack_counter_payment"
-          && rules.pendingChoice.targetActionId === action.id;
-        const resolvesOnPass = index === 0 && myPriority && resolutionArmed;
-        return `<li class="${awaitingPayment ? "rules-counter-payment-target " : ""}${resolvesOnPass ? "will-resolve" : ""}" data-stack-action-id="${esc(action.id)}" style="--stack-player-color:${esc(playerColor(action.controllerId))}" title="${esc(`${controller} — ${displayLabel}`)}">${sourceCard}<div class="rules-stack-copy"><div class="rules-stack-main"><span class="rules-stack-index">${index === 0 ? esc(t("rulesStackTop")) : `#${level}`}</span><strong>${esc(displayLabel)}</strong><small>${esc(controller)}</small></div>${awaitingPayment ? `<span class="rules-stack-payment-state">${esc(t("rulesStackPaymentPending"))}</span>` : ""}${details ? `<div class="rules-stack-detail">${details}</div>` : ""}</div>${resolvesOnPass ? `<span class="rules-stack-resolve-state">${esc(t("rulesStackResolveOnPass"))}</span>` : ""}</li>`;
-      }).join("");
-  $("#rulesStackList").innerHTML = responseSlot + stackActions;
-  $$("#rulesStackList [data-stack-payment]").forEach((button) => {
-    button.onclick = () => send({ type: "request_rules_stack_payment", actionId: button.dataset.stackPayment });
-  });
-  wireRulesStackCardRefs();
+  renderStackRows(stack, myPriority, resolutionArmed, pendingChoice);
 
   const current = currentPhaseUi();
   const groupSteps = current.group.sections.flatMap((section) => section.steps);

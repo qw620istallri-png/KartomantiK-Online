@@ -319,7 +319,7 @@ function startServer() {
         zoneList.insertAdjacentHTML("beforeend", `<div data-zone-card="p1:${name}:${ids[index + 2]}" data-card-owner="p1"></div>`);
       }
       document.body.appendChild(zoneList);
-      wireZoneButtons();
+      wireZoneButtons(zoneList);
       for (const name of ["graveyard", "exile", "receptacle"]) {
         zoneList.querySelector(`[data-zone-card^="p1:${name}:"]`).dispatchEvent(new MouseEvent("contextmenu", {
           bubbles: true, cancelable: true, clientX: 240, clientY: 240,
@@ -1660,9 +1660,11 @@ function startServer() {
       const handCardRect = handCard.getBoundingClientRect();
       lastPointerType = "mouse";
       handCard.dispatchEvent(new MouseEvent("mouseenter"));
-      // the beta hand card grows out of the fan in 200 ms: measure once it has settled
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const hoverRect = document.querySelector(".hand-card-hover-clone")?.getBoundingClientRect();
+      // Wait until the grow animation actually starts, including on slow CI.
+      await new Promise(requestAnimationFrame);
+      const zoomed = document.querySelector(".hand-card-hover-clone.zoomed");
+      await Promise.all(zoomed.getAnimations().filter(a => a.transitionProperty === "transform").map(a => a.finished));
+      const hoverRect = zoomed.getBoundingClientRect();
       const hoverAnchored = Boolean(hoverRect
         && hoverRect.left >= 9
         && hoverRect.top >= 9

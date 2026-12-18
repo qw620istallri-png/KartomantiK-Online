@@ -433,11 +433,37 @@ function updateHandSortButton() {
 }
 
 // extra cards (suspended, Limbo, Grimoire) follow the same curve as the hand
-function handCurveStyle(position, total) {
+// Instances with the same printed ID are matched in hand order. Entry
+// versions distinguish a card returning to the hand during a pending drag.
+const handNodeKeys = new WeakMap();
+
+function positionHandCard(el, position, total) {
   const center = position - (total - 1) / 2;
-  const rotate = Math.max(-16, Math.min(16, center * 3.25));
-  const arc = Math.abs(center) * Math.abs(center) * 1.35;
-  return `--hand-rotate:${rotate}deg;--hand-arc:${arc}px;`;
+  el.style.setProperty("--hand-rotate", `${Math.max(-16, Math.min(16, center * 3.25))}deg`);
+  el.style.setProperty("--hand-arc", `${center * center * 1.35}px`);
+  el.style.setProperty("--hand-z", position);
+}
+
+function showHandEligibility(el, playable, reason, label) {
+  el.classList.toggle("is-playable", Boolean(playable));
+  if (el.title !== label) {
+    el.title = label;
+    el.setAttribute("aria-label", label);
+  }
+  if ((el.dataset.unplayable || "") === reason) return;
+  let hint = el.querySelector(".hand-card-reason");
+  if (reason) {
+    el.dataset.unplayable = reason;
+    if (!hint) {
+      hint = document.createElement("span");
+      hint.className = "hand-card-reason";
+      el.append(hint);
+    }
+    hint.textContent = reason;
+  } else {
+    delete el.dataset.unplayable;
+    hint?.remove();
+  }
 }
 
 function renderHandTray() {
@@ -478,45 +504,86 @@ function renderHandTrayForPlayer(meId) {
   const displayOrder = cards
     .map((cid, index) => ({ cid, index }))
     .sort((first, second) => sortRank(first.cid) - sortRank(second.cid) || first.index - second.index);
-  const html = displayOrder
-    .map(({ cid, index }, position) => {
-      const wasRevealed = myRevealed.has(index);
-      const rarity = rarityForCard(meId, cid);
-      const center = position - (cards.length + suspendedCards.length + ghostCards.length - 1) / 2;
-      const rotate = Math.max(-16, Math.min(16, center * 3.25));
-      const arc = Math.abs(center) * Math.abs(center) * 1.35;
-      const playable = handCardIsPlayable(cid) || handCardHasHandAction(cid);
-      const reason = playable ? "" : handCardUnplayableReason(cid);
-      const label = reason ? `${cardName(cid)} — ${reason}` : cardName(cid);
-      return `<div class="hand-card ${playable ? "is-playable " : ""}${rarityClassAttr(rarity)}" data-hand-card="${esc(cid)}" data-hand-index="${index}"${reason ? ` data-unplayable="${esc(reason)}"` : ""} role="button" tabindex="0" aria-label="${esc(label)}" title="${esc(label)}" style="--hand-rotate:${rotate}deg;--hand-arc:${arc}px;--hand-z:${position};${rarityCosmosStyle(cid)}">
-      ${raritySurfaceMarkup(rarity, `<img src="${esc(cardImage(cid))}" alt="${esc(cardName(cid))}">`)}
-      ${reason ? `<span class="hand-card-reason">${esc(reason)}</span>` : ""}
-      ${automationCoverageBadgeHtml(cid)}
-      ${wasRevealed ? `<span class="hand-card-revealed-icon" title="${esc(t("revealHeader"))}">👁</span>` : ""}
-    </div>`;
-    })
-    .join("") + suspendedCards.map((entry, index) => {
-      const cardId = entry.cardId;
-      const playable = handCardIsPlayable(cardId, { cardId, zone: "suspended", suspensionId: entry.id });
-      const curve = handCurveStyle(cards.length + index, cards.length + suspendedCards.length + ghostCards.length);
-      return `<div class="hand-card${playable ? " is-playable" : ""}" data-suspended-card="${esc(cardId)}" data-suspension-id="${esc(entry.id)}" role="button" tabindex="0" aria-label="${esc(`${cardName(cardId)} · ${t("rulesSuspended")}`)}" title="${esc(`${cardName(cardId)} · ${t("rulesSuspended")}`)}" style="${curve}--hand-z:${cards.length + index};${rarityCosmosStyle(cardId)}">
-        ${raritySurfaceMarkup(null, `<img src="${esc(cardImage(cardId))}" alt="${esc(cardName(cardId))}">`)}
-        ${automationCoverageBadgeHtml(cardId)}
-        <span class="hand-card-revealed-icon" title="${esc(t("rulesSuspended"))}">S</span>
-      </div>`;
-    }).join("") + ghostCards.map((ghost, index) => `<div class="hand-card ${ghost.playable === false ? "" : "is-playable "}is-ghost" data-ghost-card="${esc(ghost.cardId)}" data-ghost-zone="${esc(ghost.zone)}" data-ghost-host="${esc(ghost.itemId || "")}" data-ghost-key="${esc(String(ghost.selectionKey ?? ""))}" data-ghost-playable="${ghost.playable === false ? "false" : "true"}"${ghost.permission ? ` data-ghost-permission="true"` : ""} role="button" tabindex="0" aria-label="${esc(`${cardName(ghost.cardId)} · ${ghost.label}`)}" title="${esc(`${cardName(ghost.cardId)} · ${ghost.label}`)}" style="${handCurveStyle(cards.length + suspendedCards.length + index, cards.length + suspendedCards.length + ghostCards.length)}--hand-z:${cards.length + suspendedCards.length + index};${rarityCosmosStyle(ghost.cardId)}">
-        ${raritySurfaceMarkup(null, `<img src="${esc(cardImage(ghost.cardId))}" alt="${esc(cardName(ghost.cardId))}">`)}
-        <span class="hand-ghost-label">${esc(ghost.label)}</span>
-      </div>`).join("");
-  // Re-evaluate playability on every update. Only rebuild and bind the
-  // tray if its contents or the meaning of a gesture actually changed.
-  const context = JSON.stringify([meId, latestState.ended, latestState.rulesEngine?.enabled, rulesHandDropChoice()?.id,
-    latestState.players[meId].zones.hand.entryVersions, pendingRulesBoardFlow?.stage,
-    [...(pendingRulesBoardFlow?.selectedPaymentIndexes || [])]]);
+  const available = new Map();
+  for (const el of tray.children) {
+    const key = handNodeKeys.get(el);
+    if (!available.has(key)) available.set(key, []);
+    available.get(key).push(el);
+  }
+  const fresh = document.createDocumentFragment();
+  const ordered = [];
+  const total = cards.length + suspendedCards.length + ghostCards.length;
+  const take = (identity, cardId, body, rarity = null) => {
+    const key = JSON.stringify([meId, identity, body, rarity]);
+    let el = available.get(key)?.shift();
+    if (!el) {
+      el = document.createElement("div");
+      el.className = `hand-card ${rarityClassAttr(rarity)}`;
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.style.cssText = rarityCosmosStyle(cardId);
+      el.innerHTML = body;
+      handNodeKeys.set(el, key);
+      fresh.append(el);
+    }
+    positionHandCard(el, ordered.length, total);
+    ordered.push(el);
+    return el;
+  };
+  const face = (id, rarity = null) => raritySurfaceMarkup(rarity,
+    `<img src="${esc(cardImage(id))}" alt="${esc(cardName(id))}">`);
+  const versions = latestState.players[meId].zones.hand.entryVersions;
+  for (const { cid, index } of displayOrder) {
+    const rarity = rarityForCard(meId, cid);
+    const reveal = myRevealed.has(index)
+      ? `<span class="hand-card-revealed-icon" title="${esc(t("revealHeader"))}">👁</span>` : "";
+    const el = take(["hand", cid, versions?.[cid]], cid,
+      face(cid, rarity) + automationCoverageBadgeHtml(cid) + reveal, rarity);
+    if (el.dataset.handIndex !== String(index)) {
+      el.dataset.handCard = cid;
+      el.dataset.handIndex = index;
+      const drag = cardDragContexts.get(el);
+      if (drag) drag.handIndex = index;
+    }
+    const playable = handCardIsPlayable(cid) || handCardHasHandAction(cid);
+    const reason = playable ? "" : handCardUnplayableReason(cid) || "";
+    showHandEligibility(el, playable, reason, reason ? `${cardName(cid)} — ${reason}` : cardName(cid));
+  }
+  for (const { cardId, id } of suspendedCards) {
+    const el = take(["suspended", cardId, id], cardId, face(cardId) + automationCoverageBadgeHtml(cardId)
+      + `<span class="hand-card-revealed-icon" title="${esc(t("rulesSuspended"))}">S</span>`);
+    if (!el.hasAttribute("data-suspended-card")) {
+      el.dataset.suspendedCard = cardId;
+      el.dataset.suspensionId = id;
+    }
+    showHandEligibility(el, handCardIsPlayable(cardId, { cardId, zone: "suspended", suspensionId: id }),
+      "", `${cardName(cardId)} · ${t("rulesSuspended")}`);
+  }
+  for (const ghost of ghostCards) {
+    const { cardId, zone, itemId, selectionKey, permission, label } = ghost;
+    const playable = ghost.playable !== false;
+    const el = take(["ghost", cardId, zone, itemId, selectionKey, permission, playable], cardId,
+      face(cardId) + `<span class="hand-ghost-label">${esc(label)}</span>`);
+    if (!el.hasAttribute("data-ghost-card")) {
+      el.classList.add("is-ghost");
+      Object.assign(el.dataset, { ghostCard: cardId, ghostZone: zone, ghostHost: itemId || "",
+        ghostKey: selectionKey ?? "", ghostPlayable: playable });
+      if (permission) el.dataset.ghostPermission = "true";
+    }
+    if (zone === "payment") {
+      el.classList.toggle("is-choice-selected", Boolean(pendingRulesBoardFlow?.selectedPaymentIndexes?.has(selectionKey)));
+    }
+    showHandEligibility(el, playable, "", `${cardName(cardId)} · ${label}`);
+  }
   const previous = previousHandCardIds;
   previousHandCardIds = currentIds;
-  if (!updateMarkup(tray, html, context)) return;
-  tray.querySelectorAll("[data-hand-card]").forEach((el) => {
+  available.forEach(nodes => nodes.forEach(el => el.remove()));
+  wireHandCards(fresh, meId, previous);
+  orderBoardNodes(tray, ordered);
+}
+
+function wireHandCards(fresh, meId, previous) {
+  fresh.querySelectorAll("[data-hand-card]").forEach((el) => {
     const cardId = el.dataset.handCard;
     if (!previous.has(cardId)) {
       el.classList.add("ko-pop-in");
@@ -526,9 +593,19 @@ function renderHandTrayForPlayer(meId) {
         el.removeEventListener("animationend", landed);
       });
     }
-    // while an effect asks for cards of the hand, a click picks the card
-    el.onclick = () => { if (!effectPromptHandClick(Number(el.dataset.handIndex))) showInspect(cardId); };
-    bindCardDragSource(el, { kind: "card", cardId, handIndex: Number(el.dataset.handIndex), cardOwnerId: meId, fromOwnerId: meId, fromZone: "hand" });
+    // Mobile browsers can omit click after a drag or a prompt change.
+    // Pick on a completed tap, then ignore only its compatibility click.
+    let pickedByTouch = false;
+    const pick = () => effectPromptHandClick(Number(el.dataset.handIndex));
+    el.addEventListener("pointerdown", () => { pickedByTouch = false; });
+    el.onclick = event => {
+      if (pickedByTouch && event.detail) { pickedByTouch = false; return; }
+      if (!pick()) showInspect(cardId);
+    };
+    bindCardDragSource(el, {
+      kind: "card", cardId, handIndex: Number(el.dataset.handIndex),
+      cardOwnerId: meId, fromOwnerId: meId, fromZone: "hand",
+    }, { onTouchTap: () => { pickedByTouch = pick(); } });
     bindRarityPointer(el, false);
     wireCardHoverZoom(el, "hand-card-hover-clone");
     el.addEventListener("contextmenu", (event) => {
@@ -565,7 +642,7 @@ function renderHandTrayForPlayer(meId) {
       showContextMenu(event.clientX, event.clientY, betaMenuItems(items));
     });
   });
-  tray.querySelectorAll("[data-ghost-card]").forEach((el) => {
+  fresh.querySelectorAll("[data-ghost-card]").forEach((el) => {
     const cardId = el.dataset.ghostCard;
     const zone = el.dataset.ghostZone;
     const itemId = el.dataset.ghostHost || null;
@@ -578,7 +655,6 @@ function renderHandTrayForPlayer(meId) {
       const candidate = pendingRulesBoardFlow?.draft?.manifestations?.find((entry) => String(entry.selectionKey) === el.dataset.ghostKey);
       el.onclick = () => showInspect(cardId);
       bindCardDragSource(el, { kind: "card", cardId, fromOwnerId: meId, fromZone: "payment", paymentKey: candidate?.selectionKey });
-      el.classList.toggle("is-choice-selected", Boolean(candidate && pendingRulesBoardFlow.selectedPaymentIndexes.has(candidate.selectionKey)));
       wireCardHoverZoom(el, "hand-card-hover-clone");
       return;
     }
@@ -590,7 +666,7 @@ function renderHandTrayForPlayer(meId) {
       showContextMenu(event.clientX, event.clientY, [{ label: t("inspect"), onSelect: () => showInspect(cardId) }]);
     });
   });
-  tray.querySelectorAll("[data-suspended-card]").forEach((el) => {
+  fresh.querySelectorAll("[data-suspended-card]").forEach((el) => {
     const cardId = el.dataset.suspendedCard;
     el.onclick = () => showInspect(cardId);
     bindCardDragSource(el, { kind: "card", cardId, fromOwnerId: meId, fromZone: "suspended", suspensionId: el.dataset.suspensionId });
@@ -603,7 +679,7 @@ function renderHandTrayForPlayer(meId) {
       showContextMenu(event.clientX, event.clientY, items);
     });
   });
-  tray.querySelectorAll(`[data-hand-card], [data-ghost-card], [data-suspended-card]`).forEach((el) => {
+  fresh.querySelectorAll(`[data-hand-card], [data-ghost-card], [data-suspended-card]`).forEach((el) => {
     el.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();

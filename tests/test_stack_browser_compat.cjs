@@ -106,7 +106,10 @@ const sourceHashes = () => Object.fromEntries(sourceFiles.map(file => [file,
                 return [...document.querySelectorAll(selector)].map(el => {
                   const surface = el.querySelector(".rules-stack-card, .bf-card-face");
                   const image = surface.querySelector("img");
-                  return { row: box(el), surface: box(surface), image: box(image), naturalWidth: image.naturalWidth,
+                  const crops = [...surface.querySelectorAll(".ub-compact-crop")].map(crop => ({
+                    rect: box(crop), image: box(crop.querySelector("img")), overflow: getComputedStyle(crop).overflow,
+                  }));
+                  return { crops, row: box(el), surface: box(surface), image: box(image), naturalWidth: image.naturalWidth,
                     opacity: getComputedStyle(image).opacity, visibility: getComputedStyle(image).visibility,
                     display: getComputedStyle(image).display, appearance: getComputedStyle(surface).appearance,
                     imagePosition: getComputedStyle(image).position, zoom: getComputedStyle(el).zoom };
@@ -116,7 +119,17 @@ const sourceHashes = () => Object.fromEntries(sourceFiles.map(file => [file,
                 assert.ok(item.naturalWidth > 0 && Number(item.opacity) > .9 && item.visibility !== "hidden" && item.display !== "none", "decoded image must have visible styles");
                 assert.ok(item.surface.width >= 35 && item.surface.width < 200 && item.surface.height >= 45 && item.surface.height < 280, "card must keep thumbnail dimensions");
                 assert.ok(contains(item.row, item.surface, 4), "card surface must stay inside its row");
-                assert.ok(contains(item.surface, item.image), "image must stay inside its card surface");
+                if (flavor === "manual") {
+                  // The printed top and bottom are clipped separately in compact mode.
+                  assert.equal(item.crops.length, 2);
+                  for (const crop of item.crops) {
+                    assert.equal(crop.overflow, "hidden");
+                    assert.ok(contains(item.surface, crop.rect), "visible crop stays inside the card");
+                    assert.ok(contains(crop.image, crop.rect), "image fills the crop");
+                    assert.ok(crop.rect.height > 0);
+                  }
+                  assert.ok(Math.abs(item.crops[0].rect.bottom - item.crops[1].rect.top) <= 2, "crops meet");
+                } else assert.ok(contains(item.surface, item.image), "image must stay inside its card surface");
                 assert.ok(Math.abs(item.image.width / item.image.height - 5 / 7) < .07, "image should preserve the card ratio");
               }
               assert.deepEqual(errors, []);

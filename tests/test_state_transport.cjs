@@ -55,6 +55,37 @@ for (const op of [
   assert.equal(check(patch(1, [op])), null);
   assert.equal(calls, 1);
 }
+// Sibling writes, replacing a parent mid-patch, unusual IDs, and mutating
+// both incoming values and UI snapshots must never corrupt the next revision.
+{
+  const read = createReceiver(() => assert.fail('unexpected resync'));
+  const input = full(1);
+  const old = read(input);
+  const replacement = { hand: ['kept'], score: 2 };
+  const ops = [
+    { op: 'set', path: ['players', 'p1', 'score'], value: 10 },
+    { op: 'set', path: ['players', 'p1'], value: replacement },
+    { op: 'set', path: ['players', 'p1', 'score'], value: 3 },
+    { op: 'set', path: ['players', 'p1', 'name'], value: 'A' },
+    { op: 'set', path: ['players', '__proto__'], value: { score: 1 } },
+    { op: 'set', path: ['players', '__proto__', 'score'], value: 2 },
+  ];
+  const updated = read(patch(1, ops));
+  assert.equal(old.players.p1.score, 0);
+  assert.equal(replacement.score, 2);
+  replacement.hand.length = 0;
+  old.recentLog[0].id = 0;
+  input.rulesEngine.actionStack.length = 0;
+  updated.players.p1.hand.length = 0;
+  updated.rulesEngine.actionStack.pop();
+  const next = read(patch(2, [{ op: 'delete', path: ['players', 'p1', 'name'] }]));
+  assert.deepEqual(plain(next.players.p1), { hand: ['kept'], score: 3 });
+  assert.equal(next.players.__proto__.score, 2);
+  assert.equal(next.recentLog[0].id, 1);
+  assert.equal(next.rulesEngine.actionStack.length, 2);
+  assert.equal(updated.players.p1.name, 'A');
+}
+
 // Cross-language trace produced by the actual server serializer and diff builder.
 if (process.argv[2]) {
   const traces = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));

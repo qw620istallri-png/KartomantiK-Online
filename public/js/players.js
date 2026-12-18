@@ -626,6 +626,12 @@ function wireCardHoverZoom(el, cloneClassName) {
     clearClone();
     const rect = el.getBoundingClientRect();
     clone = el.cloneNode(true);
+    // A visual preview must never become another selectable or draggable card.
+    clone.inert = true;
+    clone.setAttribute("aria-hidden", "true");
+    clone.removeAttribute("tabindex");
+    for (const attr of ["handCard", "handIndex", "cardDragSource", "ghostCard",
+      "suspendedCard", "opponentHandCard", "zoneCard"]) delete clone.dataset[attr];
     const rarityClasses = [...el.classList].filter((name) => name === "ko-rarity-card" || name.startsWith("rarity-"));
     clone.className = [cloneClassName, ...rarityClasses].join(" ");
     let cloneWidth = rect.width;
@@ -707,11 +713,18 @@ function wireCardHoverZoom(el, cloneClassName) {
       clone.style.left = `${(Number.parseFloat(clone.style.left) || 0) + dx}px`;
       clone.style.top = `${(Number.parseFloat(clone.style.top) || 0) + dy}px`;
     };
-    // State updates rebuild card containers with innerHTML. Removing a
-    // hovered source does not emit mouseleave, so clean up its fixed clone
-    // when the source node is detached as well.
+    // A removed source does not emit mouseleave. A retained one can gain
+    // or lose its explanation while the pointer stays still.
     removalObserver = new MutationObserver(() => {
-      if (!el.isConnected) clearClone();
+      if (!el.isConnected) return clearClone();
+      if (!clone || cloneClassName !== "hand-card-hover-clone") return;
+      const reason = el.dataset.unplayable;
+      if (reason === clone.dataset.unplayable) return;
+      clone.querySelector(".hand-card-reason")?.remove();
+      if (reason) {
+        clone.dataset.unplayable = reason;
+        clone.append(el.querySelector(".hand-card-reason").cloneNode(true));
+      } else delete clone.dataset.unplayable;
     });
     // A containing panel can disappear as a whole, without changing the
     // source's immediate parent or sending it a mouseleave.
@@ -723,7 +736,11 @@ function wireCardHoverZoom(el, cloneClassName) {
       if (cloneClassName !== "hand-card-hover-clone") return;
       // Clamp only after the grow transition. Clamping its source-position
       // frame would permanently pull the final preview upward.
-      window.setTimeout(clampHoverClone, 240);
+      const current = clone;
+      const transforms = current.getAnimations().filter(animation => animation.transitionProperty === "transform");
+      Promise.allSettled(transforms.map(animation => animation.finished)).then(() => {
+        if (clone === current && current.classList.contains("zoomed")) clampHoverClone();
+      });
     });
   });
   el.addEventListener("mousemove", (event) => {

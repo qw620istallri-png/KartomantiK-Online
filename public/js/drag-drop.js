@@ -706,7 +706,7 @@ function cardDragKey(ctx) {
   ]);
 }
 
-function bindCardDragSource(source, context, { touchScroll = false } = {}) {
+function bindCardDragSource(source, context, { touchScroll = false, onTouchTap } = {}) {
   cardDragContexts.set(source, context);
   source.dataset.cardDragSource = context.itemId ?? context.cardId;
   source.addEventListener("pointerdown", (event) => {
@@ -754,6 +754,10 @@ function bindCardDragSource(source, context, { touchScroll = false } = {}) {
           setTimeout(() => window.removeEventListener("click", swallow, true), 0);
           // Retain the deliberate touch-stacking intent through hit-testing.
           if (e.type === "pointerup" && el.isConnected) resolveDrop(ctx, e.clientX, e.clientY);
+        } else if (onTouchTap && e.type === "pointerup" && event.pointerType === "touch"
+          && el === source && el.isConnected && e.timeStamp - event.timeStamp < 480
+          && Math.hypot(e.clientX - startX, e.clientY - startY) <= 12) {
+          onTouchTap();
         }
       } finally {
         clearDropHighlights();

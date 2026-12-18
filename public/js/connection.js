@@ -428,13 +428,24 @@ function createStateReceiver(requestSnapshot) {
     if (resyncPending) return null;
     if (!baseline || message.baseRevision !== revision || message.stateRevision !== revision + 1
         || !Number.isSafeInteger(message.stateRevision) || !Array.isArray(message.ops)) return resync();
-    const next = copy(baseline);
+    // The UI can mutate its snapshot. Keep the final deep copy, but stage
+    // writes to the private baseline by copying only ancestors of changed
+    // keys. A rejected operation must leave the entire old tree untouched.
+    const next = { ...baseline };
+    const writable = new WeakSet([next]);
     try {
       for (const op of message.ops) {
         if (!Array.isArray(op.path) || !op.path.length || !op.path.every((key) => typeof key === "string")) throw new Error("path");
         let parent = next;
         for (const key of op.path.slice(0, -1)) {
           if (!parent || typeof parent !== "object" || Array.isArray(parent) || !Object.hasOwn(parent, key)) throw new Error("parent");
+          const child = parent[key];
+          if (!child || typeof child !== "object" || Array.isArray(child)) throw new Error("parent");
+          if (!writable.has(child)) {
+            // The own-key check above also covers IDs such as "__proto__".
+            parent[key] = { ...child };
+            writable.add(parent[key]);
+          }
           parent = parent[key];
         }
         if (!parent || typeof parent !== "object" || Array.isArray(parent)) throw new Error("parent");

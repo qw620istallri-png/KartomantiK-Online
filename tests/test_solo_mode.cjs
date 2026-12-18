@@ -218,13 +218,24 @@ const mime = {
         bottomPlayableCard.remove();
         topPlayableCard.remove();
         const fan = document.querySelector("#opponentHandFan");
+        // Compare both fans at rest. The active seat deliberately scales up
+        // by 12%. Measuring a transition's first frame used to mask that.
+        const savedFanClasses = fan.className;
+        const finishTransforms = () => fan.getAnimations({ subtree: true })
+          .filter(animation => animation.transitionProperty === "transform")
+          .forEach(animation => animation.finish());
+        finishTransforms();
+        const activeWidth = fan.getBoundingClientRect().width;
+        fan.classList.remove("solo-active-hand", "solo-inactive-hand");
+        finishTransforms();
         const soloFanRect = fan.getBoundingClientRect();
         const soloCardRect = topCard.getBoundingClientRect();
-        const savedFanClasses = fan.className;
-        fan.classList.remove("solo-hand-fan", "solo-active-hand", "solo-inactive-hand");
+        fan.classList.remove("solo-hand-fan");
+        finishTransforms();
         const normalFanRect = fan.getBoundingClientRect();
         const normalCardRect = topCard.getBoundingClientRect();
         fan.className = savedFanClasses;
+        finishTransforms();
         const zcMeRect = document.querySelector("#ubZcMe").getBoundingClientRect();
         const zcOppRect = document.querySelector("#ubZcOpp").getBoundingClientRect();
         const totalMeRect = document.querySelector("#ubTotals .ub-total.me").getBoundingClientRect();
@@ -320,6 +331,7 @@ const mime = {
           pileSearch,
           parsedPileKey,
           parsedZoneCardKey,
+          activeFanScale: activeWidth / soloFanRect.width,
           handLayoutMatchesNormal: {
             fanTop: Math.abs(soloFanRect.top - normalFanRect.top) < 1,
             fanWidth: Math.abs(soloFanRect.width - normalFanRect.width) < 1,
@@ -419,6 +431,7 @@ const mime = {
       assert.deepEqual(result.parsedPileKey, ["solo:p2", "graveyard"]);
       assert.deepEqual(result.parsedZoneCardKey.slice(0, 2), ["solo:p2", "graveyard"]);
       assert.ok(result.parsedZoneCardKey[2]);
+      assert.ok(Math.abs(result.activeFanScale - 1.12) < 0.01, "active P2 hand scale");
       assert.deepEqual(result.handLayoutMatchesNormal, {
         fanTop: true,
         fanWidth: true,

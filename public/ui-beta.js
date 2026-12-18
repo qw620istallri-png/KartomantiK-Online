@@ -415,12 +415,22 @@
 
   // Group writes and measurements by pass. Reading each label immediately
   // after changing it would force a separate layout for every label.
+  // Most state messages have no effect on a label's available room.
+  // Cache per node so replaced piles always get their own initial fit.
+  const labelFits = new WeakMap();
   function fitTableLabels() {
     const labels = [];
+    const G = local.geometry?.G;
+    const context = [currentLanguage, G?.W, G?.H, G?.izW, local.fontEpoch, local.oppPilesOpen,
+      document.getElementById("ubOppBlock")?.classList.contains("open")].join("|");
     document.querySelectorAll("#gameScreen [data-fit]").forEach(node => {
       const spec = FIT_LABELS[node.dataset.fit]?.();
       if (!spec) return;
-      labels.push({ node, spec });
+      const previous = labelFits.get(node);
+      const key = [context, spec.full, spec.short].join("|");
+      if (previous?.key === key && previous.text === node.textContent && previous.first === node.firstChild) return;
+      labels.push({ node, spec, key });
+      if (node.classList.contains("ub-fit-icon")) node.removeAttribute("aria-label");
       node.classList.remove("ub-fit-icon");
       node.removeAttribute("title");
       if (node.textContent !== spec.full || node.firstElementChild) node.textContent = spec.full;
@@ -436,6 +446,9 @@
       node.classList.add("ub-fit-icon");
       node.setAttribute("aria-label", spec.full);
     });
+    for (const { node, key } of labels) {
+      labelFits.set(node, { key, text: node.textContent, first: node.firstChild });
+    }
   }
 
   // shrink a name until it fits (or reaches `min` px), the text stays whole
@@ -838,11 +851,9 @@
     return phone ? 34 : compact ? 44 : 54;
   }
 
-  function computeGeometry(groups) {
-    const wrap = document.getElementById("battlefieldWrap");
-    const rect = wrap.getBoundingClientRect();
-    const W = rect.width || window.innerWidth;
-    const H = rect.height || window.innerHeight;
+  function computeGeometry(groups, rect, handH, handCollapsed, coarse) {
+    const W = rect.width;
+    const H = rect.height;
     const compact = W < 1100 || H < 640;
     // a phone held sideways: very little height, everything gets tighter
     const phone = H < 520;
@@ -858,11 +869,9 @@
     // phone: the Confrontation Zone gets the width, the Interzones and the centre stay slim
     const izW = Math.round(Math.min(intW * k, fieldW * (phone ? 0.19 : 0.2)));
     const gutW = Math.round(phone ? clamp(W * 0.05, 34, 56) : clamp(W * 0.062, 56, 116));
-    const handH = typeof handCardHeight === "number" ? handCardHeight : 170;
-    const handCollapsed = document.getElementById("handArea")?.classList.contains("hand-collapsed");
     // touch phones: the hand sits above the screen's bottom edge, where an upward
     // drag of a card would otherwise be taken for the system "home" swipe
-    const handLift = phone && window.matchMedia?.("(pointer: coarse)").matches ? 22 : 0;
+    const handLift = phone && coarse ? 22 : 0;
     const handPeek = (handCollapsed ? 48 : Math.round(handH * 0.62 + 18)) + handLift;
     const oppHandH = Math.round(phone ? clamp(H * 0.09, 30, 40) : clamp(H * 0.085, 46, 86));
     const square = !phone && W / Math.max(H, 1) <= 1.45;
@@ -913,27 +922,20 @@
     };
   }
 
-  function layoutInterzoneColumn(G, side, groups, players) {
+  function layoutInterzoneColumn(G, side, groups, baseCapacity) {
     const column = side === "me" ? G.izMe : G.izOpp;
-    const player = side === "me" ? players.me : players.opp;
     const inner = column.r - column.l - 16;
     const labelH = 18;
     const top = 10;
-    // stop above the hand when its fan reaches this column, like the Confrontation
-    // Zone does: the tray box ignores the hover transforms, so it does not jump
-    const tray = document.querySelector("#handArea .hand-tray");
-    const trayRect = tray && tray.childElementCount ? tray.getBoundingClientRect() : null;
-    const underHand = trayRect && [...tray.querySelectorAll(".hand-card")].some((card) => {
-      const rect = card.getBoundingClientRect();
-      return rect.right - G.wrapLeft > column.l && rect.left - G.wrapLeft < column.r;
-    });
+    const underHand = local.handBounds?.some(([left, right]) =>
+      right - G.wrapLeft > column.l && left - G.wrapLeft < column.r);
     const bottom = underHand ? G.H - G.handPeek - 6 : G.H - 12;
     const available = bottom - top - labelH * 2 - 18;
     const wills = groups[side].will.length;
     const used = groups[side].interzone.length;
     const izRatio = groupCardRatio(groups[side].interzone, COMPACT_CARDS ? COMPACT_MANIFESTATION_RATIO : RATIO);
     const willRatio = groupCardRatio(groups[side].will, COMPACT_CARDS ? COMPACT_WILL_RATIO : RATIO);
-    const fullCapacity = Math.max(player ? interzoneCapacity(player.id) : 3, used);
+    const fullCapacity = Math.max(baseCapacity, used);
     // phone: the Interzone is sized for the cards it holds (one slot when empty),
     // not for every free slot, so the Wills keep the height (the label still
     // reads used/capacity)
@@ -1017,7 +1019,33 @@
     if (!active() || !latestState) return null;
     const { groups, info } = groupItems();
     const players = sidePlayers();
-    const G = computeGeometry(groups);
+    // Only cache positions. Current players, item data, priority and effects
+    // must always come from the newly received state, even on a cache hit.
+    // The beta board is fixed to all four viewport edges (inset: 0).
+    const rect = { width: window.innerWidth, height: window.innerHeight, left: 0, top: 0 };
+    const handH = typeof handCardHeight === "number" ? handCardHeight : 170;
+    const collapsed = document.getElementById("handArea")?.classList.contains("hand-collapsed");
+    const coarse = window.matchMedia?.("(pointer: coarse)").matches;
+    const capacities = {};
+    const shape = entries => entries.map(({ item, side }) =>
+      [item.id, side, compactCardRatio(item), item.stackedOn]);
+    const sides = ["me", "opp"].map(side => {
+      const id = players[side]?.id;
+      capacities[side] = id ? interzoneCapacity(id) : 3;
+      return [id, capacities[side], shape(groups[side].confrontation),
+        shape(groups[side].interzone), shape(groups[side].will)];
+    });
+    const choice = latestState.rulesEngine?.pendingChoice;
+    const key = JSON.stringify([rect.width, rect.height, COMPACT_MANIFESTATION_RATIO, COMPACT_WILL_RATIO,
+      handH, collapsed, coarse, local.handBounds, local.totalsFit?.stack, local.staleOpen, rulesOn(),
+      sides, shape(groups.stalemate), shape(groups.stacked), latestState.rulesEngine?.trapCards,
+      choice?.kind === "confrontation_destination" && choice.itemId]);
+    if (key === local.placementKey) {
+      Object.assign(local.geometry, { groups, info, players });
+      local.placement.forEach((box, id) => { box.info = info.get(id); });
+      return local.placement;
+    }
+    const G = computeGeometry(groups, rect, handH, collapsed, coarse);
     fitBoard(G);
     const slots = new Map();
     const zc = {};
@@ -1081,7 +1109,7 @@
     }
     const columns = {};
     for (const side of ["me", "opp"]) {
-      const col = layoutInterzoneColumn(G, side, groups, players);
+      const col = layoutInterzoneColumn(G, side, groups, capacities[side]);
       columns[side] = col;
       const izArea = { l: col.column.l + 8, r: col.column.r - 8, t: col.iz.t, b: col.iz.t + col.iz.h };
       col.slotRects = gridPositions(izArea, col.capacity, col.iz.fit, { gap: 8, centerY: false, ratio: col.iz.ratio });
@@ -1157,7 +1185,6 @@
     }
     // Float and other stacked cards: on top of their anchor, offset, floating
     const depth = new Map();
-    const stackedResolved = [];
     let pending = groups.stacked.slice();
     for (let pass = 0; pass < 4 && pending.length; pass += 1) {
       pending = pending.filter((entry) => {
@@ -1172,7 +1199,6 @@
           y: anchor.y - anchor.w * (anchor.ratio || RATIO) * 0.1 * n,
           w, ratio: compactCardRatio(entry.item), zone: anchor.zone, side: anchor.side, floating: true, layer: 4 + n,
         });
-        stackedResolved.push(entry);
         return false;
       });
     }
@@ -1183,6 +1209,7 @@
     const boxes = new Map();
     slots.forEach((rect, id) => boxes.set(id, { ...boxFor(rect.x, rect.y, rect.w, rect.ratio), meta: rect, info: info.get(id) }));
     local.geometry = { G, groups, players, zc, columns, stale, info };
+    local.placementKey = key;
     local.placement = boxes;
     return boxes;
   }
@@ -1621,8 +1648,22 @@
     const observer = new MutationObserver(() => {
       if (active()) syncStackEmpty();
     });
-    document.fonts?.ready.then(() => { if (active() && latestState) fitLabels(); });
+    document.fonts?.ready.then(() => {
+      local.fontEpoch = (local.fontEpoch || 0) + 1;
+      if (active() && latestState) fitLabels();
+    });
     observer.observe(document.getElementById("rulesStackPanel"), { attributes: true, attributeFilter: ["class"] });
+    if (typeof ResizeObserver === "function") {
+      // Observe content sizes, not the animated expand/collapse wrapper.
+      const rightObserver = new ResizeObserver(() => {
+        if (active() && latestState) layoutRight();
+      });
+      for (const selector of ["#ubRight", "#ubPhase", "#ubWhoOpp", "#ubManualStack",
+        "#rulesStackList", "#ubOppBlock .ub-oppfull > div > *"]) {
+        document.querySelectorAll(selector).forEach(node => rightObserver.observe(node));
+      }
+      local.rightObserver = rightObserver;
+    }
     watchColumnMenus();
     initStackExpand();
   }
@@ -2354,12 +2395,8 @@
     const hidden = !panel || panel.classList.contains("hidden");
     if (empty) {
       empty.hidden = !hidden;
-      empty.innerHTML = `<span>${esc(t("ubStackEmpty"))}</span>${hidden ? lastOpponentActionHtml() : ""}`;
-      empty.querySelectorAll("[data-rules-card]").forEach((ref) => {
-        ref.onmouseenter = () => showCardPreview(ref.dataset.rulesCard, ref);
-        ref.onmouseleave = hideCardPreview;
-        ref.onclick = () => showInspect(ref.dataset.rulesCard);
-      });
+      const html = `<span>${esc(t("ubStackEmpty"))}</span>${hidden ? lastOpponentActionHtml() : ""}`;
+      if (updateMarkup(empty, html)) wireRulesStackCardRefs(empty);
     }
     const stack = latestState?.rulesEngine?.actionStack || [];
     if (count) count.textContent = stack.length ? String(stack.length) : "";
@@ -2382,7 +2419,10 @@
       card.style.scale = "";
       // mini cards: the card is as tall as its cut, with no empty band under the face
       const ratio = compactCardRatio(item);
-      card.style.setProperty("--ub-card-base-height", `${Math.round(CARD_W * ratio)}px`);
+      // WebKit scales container units twice inside a zoomed thumbnail.
+      // Use 1% of the unzoomed printed height for both crops instead.
+      card.style.setProperty("--ub-print-unit", `${CARD_H / 100}px`);
+      card.style.setProperty("--ub-card-base-height", `${CARD_W * ratio}px`);
       card.classList.toggle("ub-card-compact", ratio !== RATIO);
       ordered.push(card);
     });
@@ -2395,15 +2435,15 @@
     const column = document.getElementById("ubRight");
     if (!block || !column) return;
     let open;
-    if (local.oppPilesOpen === null) {
+    if (local.oppPilesOpen === null && (innerHeight <= 900 || innerWidth <= 1500)) {
+      open = false;
+    } else if (local.oppPilesOpen === null) {
       const stackList = document.getElementById("rulesStackList");
       const stackNeed = (rulesOn() ? (stackList?.scrollHeight || 0) : (document.getElementById("ubManualStack")?.scrollHeight || 0)) + 60;
       const full = block.querySelector(".ub-oppfull > div");
       const fullH = (full?.scrollHeight || 0) + 50;
       const used = document.getElementById("ubWhoOpp").offsetHeight + document.getElementById("ubPhase").offsetHeight + 60;
-      // small screens: folded by default, the bar opens them
-      const smallScreen = window.innerHeight <= 900 || window.innerWidth <= 1500;
-      open = !smallScreen && stackNeed + fullH <= column.clientHeight - used;
+      open = stackNeed + fullH <= column.clientHeight - used;
     } else {
       open = local.oppPilesOpen;
     }
@@ -2599,7 +2639,11 @@
     document.querySelector("#ubStack header b").textContent = t("ubStack");
     renderChat();
     fitHand();
-    layoutRight();
+    const rightKey = JSON.stringify([G.W, G.H, rulesOn(), currentLanguage, local.oppPilesOpen, players.opp?.id]);
+    if (!local.rightObserver || rightKey !== local.rightKey) {
+      local.rightKey = rightKey;
+      layoutRight();
+    }
     syncToolState();
     syncBoardChoice();
     markLastOpponentAction();
@@ -2628,6 +2672,8 @@
     screen.classList.add("ui-beta");
     screen.classList.toggle("ub-compact-cards", COMPACT_CARDS);
     relocate();
+    local.placementKey = null;
+    local.handFitKey = null;
     lockHandSize(true);
     applyTheme();
     if (latestState && !screen.classList.contains("hidden")) {
@@ -2774,16 +2820,39 @@
   function fitHand() {
     const tray = document.getElementById("myHandTray");
     if (!tray) return;
-    const cards = tray.querySelectorAll(".hand-card");
     const handH = typeof handCardHeight === "number" ? handCardHeight : 170;
+    const n = tray.childElementCount;
+    const G = local.geometry?.G;
+    const key = JSON.stringify([n, handH, G?.W, G?.H, G?.colW, tray.classList.contains("hidden"),
+      document.getElementById("handArea").className]);
+    if (key === local.handFitKey) return;
+    local.handFitKey = key;
     const cardW = handH * 0.716;
     const style = getComputedStyle(tray);
     const room = tray.clientWidth - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0) - 24;
     const base = handH * 0.32;
-    const n = cards.length;
     const needed = n > 1 ? (n * cardW - room) / (n - 1) : 0;
     const overlap = Math.min(cardW * 0.86, Math.max(base, needed));
     tray.style.setProperty("--ub-hand-ml", `${-Math.round(overlap)}px`);
+    // Placement runs before the tray is rendered. Read the fitted fan once,
+    // after writes, and refresh a column only when its available height changes.
+    cancelAnimationFrame(local.handFitFrame);
+    local.handFitFrame = requestAnimationFrame(() => {
+      if (!active() || !latestState || !local.geometry) return;
+      const { G } = local.geometry;
+      const bounds = [...tray.querySelectorAll(".hand-card")].map(card => {
+        const { left, right } = card.getBoundingClientRect();
+        return [left, right];
+      });
+      const overlaps = (rects, column) => Boolean(rects?.some(([l, r]) =>
+        r - G.wrapLeft > column.l && l - G.wrapLeft < column.r));
+      const changed = [G.izMe, G.izOpp].some(c => overlaps(bounds, c) !== overlaps(local.handBounds, c));
+      local.handBounds = bounds;
+      if (changed) {
+        renderBattlefield();
+        renderChrome();
+      }
+    });
   }
 
   // when a hand card has to be chosen, the ones that cannot be are dimmed
@@ -2870,7 +2939,10 @@
     if (!stack) return;
     stack.classList.toggle("ub-expanded", open);
     document.getElementById("ubStackBackdrop")?.classList.toggle("hidden", !open);
-    stack.querySelector("header")?.setAttribute("aria-expanded", String(open));
+    const header = stack.querySelector("header");
+    header.setAttribute("aria-expanded", String(open));
+    header.title = open ? t("close") : t("ubStackOpen");
+    if (open) clearCardHoverZooms();
   }
   function initStackExpand() {
     const stack = document.getElementById("ubStack");
@@ -2883,6 +2955,8 @@
     const header = stack.querySelector("header");
     header.setAttribute("role", "button");
     header.tabIndex = 0;
+    header.setAttribute("aria-controls", "ubStackBody");
+    header.setAttribute("aria-expanded", "false");
     header.title = t("ubStackOpen");
     // phone: the Stack is a row of card pictures; any tap on it opens the details
     stack.addEventListener("click", (event) => {
